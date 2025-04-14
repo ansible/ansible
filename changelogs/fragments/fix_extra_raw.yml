@@ -1,0 +1,3 @@
+bugfixes:
+  - extra vars - now errors when invalid data is supplied instead of incorrectly creating a ``_raw_params`` variable.
+  - extra vars - now warns when partially invalid data or only whitespace is supplied.

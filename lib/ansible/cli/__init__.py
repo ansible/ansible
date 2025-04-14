@@ -107,6 +107,7 @@ from ansible.release import __version__
 from ansible.utils.collection_loader import AnsibleCollectionConfig
 from ansible.module_utils._internal._collection_loader._collection_finder import _get_collection_name_from_path
 from ansible.utils.path import unfrackpath
+from ansible.utils.vars import load_extra_vars
 from ansible.vars.manager import VariableManager
 from ansible.module_utils._internal import _deprecator
 from ansible._internal._secret_input import load_secret_input_files
@@ -565,6 +566,9 @@ class CLI(ABC):
 
         if self.USES_CONNECTION:
             _agent_launch.launch_ssh_agent()
+
+        # Inventory sources can consume extra vars
+        load_extra_vars(loader)
 
         # create the inventory, and filter it based on the subset specified (if any)
         inventory = InventoryManager(loader=loader, sources=options['inventory'], cache=(not options.get('flush_cache')))

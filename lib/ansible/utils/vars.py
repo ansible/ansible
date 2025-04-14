@@ -32,13 +32,15 @@ from ansible._internal._templating import _jinja_bits
 from ansible.errors import AnsibleError, AnsibleOptionsError
 from ansible.module_utils.datatag import native_type_name
 from ansible.module_utils.common.text.converters import to_native, to_text
-from ansible.parsing.splitter import parse_kv
+from ansible.parsing.splitter import parse_kv, split_args
 from ansible.parsing.dataloader import DataLoader
+from ansible.utils.display import Display
 
 _MAXSIZE = 2 ** 32
 cur_id = 0
 node_mac = ("%012x" % uuid.getnode())[:12]
 random_int = ("%08x" % secrets.randbelow(_MAXSIZE))[:8]
+display = Display()
 
 
 def get_unique_id():
@@ -179,13 +181,42 @@ def merge_hash(x, y, recursive=True, list_merge='replace'):
     return x
 
 
+def _invalid_extra_vars_error(extra_vars_opt: str) -> AnsibleOptionsError:
+    """Return the error to raise when an extra vars option cannot be turned into a mapping."""
+    return AnsibleOptionsError(
+        f"Invalid extra vars data supplied: {extra_vars_opt!r} could not be made into a dictionary.",
+        help_text="Use 'key=value' pairs, a YAML/JSON mapping (for example '{ }'), or a file prefixed with '@'.",
+    )
+
+
+def _explicit_reserved_extra_vars_value(extra_vars_opt: str) -> str | None:
+    """Return the value the option explicitly assigns to the '_raw_params' name, as parse_kv would produce it, if any."""
+    for token in split_args(extra_vars_opt):
+        key, separator, _value = token.partition('=')
+
+        if separator and key.strip() == '_raw_params':
+            return parse_kv(token).get('_raw_params')
+
+    return None
+
+
 def load_extra_vars(loader: DataLoader) -> dict[str, t.Any]:
 
-    if not getattr(load_extra_vars, 'extra_vars', None):
+    if getattr(load_extra_vars, 'extra_vars', None) is None:
         extra_vars: dict[str, t.Any] = {}
-        for extra_vars_opt in context.CLIARGS.get('extra_vars', tuple()):
-            extra_vars_opt = to_text(extra_vars_opt, errors='surrogate_or_strict')
-            if extra_vars_opt is None or not extra_vars_opt:
+        for original_opt in context.CLIARGS.get('extra_vars', tuple()):
+            original_opt = to_text(original_opt, errors='surrogate_or_strict')
+            if original_opt is None:
+                continue
+
+            # surrounding whitespace is never part of the data
+            extra_vars_opt = original_opt.strip()
+
+            if not extra_vars_opt:
+                if original_opt:
+                    # only whitespace, not really data, so skip it but avoid erroring on nothing
+                    display.warning(f"Ignoring empty extra vars: {original_opt!r}")
+
                 continue
 
             if extra_vars_opt.startswith(u"@"):
@@ -199,11 +230,28 @@ def load_extra_vars(loader: DataLoader) -> dict[str, t.Any]:
             else:
                 # Arguments as Key-value
                 data = parse_kv(extra_vars_opt)
+                raw_params = data.pop('_raw_params', None)
 
-            if isinstance(data, MutableMapping):
-                extra_vars = combine_vars(extra_vars, data)
-            else:
-                raise AnsibleOptionsError("Invalid extra vars data supplied. '%s' could not be made into a dictionary" % extra_vars_opt)
+                if raw_params is not None:
+                    explicit_raw_params = _explicit_reserved_extra_vars_value(extra_vars_opt)
+
+                    if explicit_raw_params is not None and explicit_raw_params != raw_params:
+                        # free-form data replaced an explicitly assigned value, so the intent is ambiguous
+                        raise _invalid_extra_vars_error(extra_vars_opt)
+                    elif explicit_raw_params is not None:
+                        # the name was explicitly assigned, so it is a usable variable name and not free-form leftovers
+                        data['_raw_params'] = raw_params
+                    elif data:
+                        # usable data was parsed, so only warn about the data being dropped
+                        display.warning(f"Ignoring unparsable data: {raw_params!r}")
+                    else:
+                        # nothing but unparsable data was supplied
+                        raise _invalid_extra_vars_error(extra_vars_opt)
+
+            if not isinstance(data, MutableMapping):
+                raise _invalid_extra_vars_error(extra_vars_opt)
+
+            extra_vars = combine_vars(extra_vars, data)
 
         load_extra_vars.extra_vars = extra_vars
 
