@@ -109,3 +109,130 @@
       assert:
         that:
           - '"127.0.0.4" in setup_results.ansible_facts.ansible_env["SSH_CONNECTION"]'
+
+- name: verify the ansible_delegated_host variable
+  hosts: testhost
+  gather_facts: false
+  handlers:
+    - name: verify ansible_delegated_host in a delegated handler
+      assert:
+        that:
+          - ansible_delegated_host == 'testhost5'
+      delegate_to: testhost5
+  tasks:
+    - name: ansible_delegated_host must not be defined for tasks without delegate_to
+      assert:
+        that:
+          - ansible_delegated_host is not defined
+
+    - name: ansible_delegated_host must be defined and correct when delegating
+      assert:
+        that:
+          - ansible_delegated_host == 'testhost5'
+          - ansible_delegated_host in ansible_delegated_vars
+          - inventory_hostname == 'testhost'
+      delegate_to: testhost5
+
+    - name: ansible_delegated_host must be usable from module args
+      set_fact:
+        delegated_host: "{{ ansible_delegated_host }}"
+      delegate_to: testhost5
+
+    - name: verify the set_fact result
+      assert:
+        that:
+          - delegated_host == 'testhost5'
+
+    - name: ansible_delegated_host must contain the resolved value of a templated delegate_to
+      assert:
+        that:
+          - ansible_delegated_host == 'testhost2'
+      delegate_to: "{{ delegate_target }}"
+      vars:
+        delegate_target: testhost2
+
+    - name: ansible_delegated_host must support hosts that are not in the inventory
+      assert:
+        that:
+          - ansible_delegated_host == '127.0.0.254'
+      delegate_to: 127.0.0.254
+
+    - name: ansible_delegated_host must be correct on every loop iteration
+      assert:
+        that:
+          - ansible_delegated_host == 'testhost5'
+      delegate_to: testhost5
+      loop:
+        - one
+        - two
+
+    - name: ansible_delegated_host must follow a templated delegate_to on every loop iteration
+      assert:
+        that:
+          - ansible_delegated_host == item
+      delegate_to: "{{ item }}"
+      loop:
+        - testhost2
+        - testhost5
+
+    - name: ansible_delegated_host must be usable in task conditionals
+      assert:
+        that:
+          - ansible_delegated_host == 'testhost5'
+      delegate_to: testhost5
+      when: ansible_delegated_host == 'testhost5'
+
+    - name: ansible_delegated_host must be usable in until and failed_when
+      ping:
+      delegate_to: testhost5
+      register: delegated_ping
+      until: delegated_ping is success and ansible_delegated_host == 'testhost5'
+      retries: 2
+      delay: 0
+      failed_when: ansible_delegated_host != 'testhost5'
+
+    - name: hostvars must be indexable by ansible_delegated_host
+      assert:
+        that:
+          - hostvars[ansible_delegated_host] is defined
+          - hostvars[ansible_delegated_host]['inventory_hostname'] == 'testhost5'
+      delegate_to: testhost5
+
+    - name: notify a handler that checks ansible_delegated_host
+      debug:
+        msg: notifying the delegated handler
+      changed_when: true
+      notify: verify ansible_delegated_host in a delegated handler
+
+    - name: flush handlers while delegation is still in effect
+      meta: flush_handlers
+
+    - name: ansible_delegated_host must not be defined when delegate_to is omitted
+      assert:
+        that:
+          - ansible_delegated_host is not defined
+      delegate_to: "{{ delegate_omitted | default(omit) }}"
+
+    - name: ansible_delegated_host must not leak into subsequent tasks
+      assert:
+        that:
+          - ansible_delegated_host is not defined
+
+    - name: tasks inheriting delegate_to from a block
+      block:
+        - name: ansible_delegated_host must be defined when inheriting delegate_to from a block
+          assert:
+            that:
+              - ansible_delegated_host == 'testhost5'
+
+        - name: ansible_delegated_host must not be defined when a task overrides block delegation with omit
+          assert:
+            that:
+              - ansible_delegated_host is not defined
+          delegate_to: "{{ delegate_omitted | default(omit) }}"
+      delegate_to: testhost5
+
+    - name: delegate_to inherited from a block must not leak either
+      assert:
+        that:
+          - ansible_delegated_host is not defined
