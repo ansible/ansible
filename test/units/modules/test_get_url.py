@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from ansible.modules.get_url import parse_digest_lines
+from ansible.modules.get_url import extract_filename_from_headers, parse_digest_lines
 
 FILENAME = "sample.txt"
 
@@ -79,3 +79,29 @@ FILENAME = "sample.txt"
 )
 def test_parse_digest_lines(lines, expected):
     assert parse_digest_lines(filename=FILENAME, lines=lines) == expected
+
+
+@pytest.mark.parametrize(
+    ("content_disposition", "expected"),
+    [
+        pytest.param('attachment; filename="filename.json"', "filename.json", id="plain"),
+        pytest.param("attachment; filename=report.tar.gz", "report.tar.gz", id="unquoted"),
+        pytest.param('inline; filename="filename.json"', "filename.json", id="inline"),
+        pytest.param('attachment; filename="file name.txt"', "file name.txt", id="space-in-name"),
+        pytest.param('attachment; filename="../passwd"', "passwd", id="relative-traversal"),
+        pytest.param('attachment; filename="../../etc/passwd"', "passwd", id="nested-relative-traversal"),
+        pytest.param('attachment; filename="/etc/passwd"', "passwd", id="absolute"),
+        # content-disposition filenames are not percent-decoded, so this is a literal name
+        pytest.param('attachment; filename="%2e%2e%2fpasswd"', "%2e%2e%2fpasswd", id="encoded-traversal"),
+        # an empty filename param is returned as-is; callers treat any falsy result as "no filename"
+        pytest.param('attachment; filename=""', "", id="empty-filename"),
+        pytest.param("attachment", None, id="no-filename-param"),
+        pytest.param("", None, id="empty-header"),
+    ],
+)
+def test_extract_filename_from_headers(content_disposition, expected):
+    assert extract_filename_from_headers({"content-disposition": content_disposition}) == expected
+
+
+def test_extract_filename_from_headers_missing_header():
+    assert extract_filename_from_headers({"content-type": "application/json"}) is None
