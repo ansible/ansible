@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import os
 
+import typing as t
+
 from ansible import constants as C
 from ansible.errors import AnsibleError
 from ansible._internal._task import HostTaskResult
@@ -31,6 +33,9 @@ from ansible.playbook.role_include import IncludeRole
 from ansible._internal._templating._engine import TemplateEngine
 from ansible.utils.display import Display
 from ansible.vars.manager import VariableManager
+
+if t.TYPE_CHECKING:
+    from ansible.vars.manager import V
 
 display = Display()
 
@@ -81,7 +86,7 @@ class IncludedFile:
         variable_manager: VariableManager,
     ) -> list[IncludedFile]:
         included_files: list[IncludedFile] = []
-        task_vars_cache: dict[tuple, dict] = {}
+        task_vars_cache: dict[tuple, V] = {}
 
         for res in results:
 
