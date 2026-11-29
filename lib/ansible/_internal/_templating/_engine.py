@@ -10,7 +10,7 @@ import typing as t
 import collections.abc as c
 import re
 
-from collections import ChainMap, OrderedDict
+from collections import ChainMap
 
 from ansible.errors import (
     AnsibleError,
@@ -99,11 +99,11 @@ class TemplateExpressionWrapper:
 class _ExpressionCacheContext(AmbientContextBase):
     """Bound compiled-expression reuse to one engine and one explicit scope."""
 
-    MAX_ENTRIES: t.ClassVar[int] = 128
+    MAX_ENTRIES: t.ClassVar[int] = 256
 
     def __init__(self, engine: TemplateEngine) -> None:
         self.engine = engine
-        self.programs: OrderedDict[tuple[t.Any, ...], AnsibleTemplateExpression] = OrderedDict()
+        self.programs: dict[tuple[t.Any, ...], AnsibleTemplateExpression] = {}
 
     def __exit__(self, exc_type: t.Any, exc_val: t.Any, exc_tb: t.Any) -> None:
         try:
@@ -433,9 +433,8 @@ class TemplateEngine:
                     else:
                         programs = cache_context.programs
 
-                        if key in programs:
-                            programs.move_to_end(key)
-                            return programs[key]
+                        if (program := programs.get(key)) is not None:
+                            return program
 
             with _TemplateCompileContext(escape_backslashes=options.escape_backslashes):
                 program = AnsibleTemplateExpression(self.environment.compile_expression(expression, False))
@@ -443,11 +442,10 @@ class TemplateEngine:
             # Deferred-error closures capture source/engine state and must not be reused.
             return self._defer_jinja_compile_error(ex, expression, True)
 
-        if programs is not None and key is not None:
+        # Hosts traverse expressions in the same order. Evicting earlier entries would cause
+        # repeated misses on every host when the source contains more expressions than fit.
+        if programs is not None and key is not None and len(programs) < _ExpressionCacheContext.MAX_ENTRIES:
             programs[key] = program
-
-            if len(programs) > _ExpressionCacheContext.MAX_ENTRIES:
-                programs.popitem(last=False)
 
         return program
 
