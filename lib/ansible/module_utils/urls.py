@@ -1054,8 +1054,7 @@ _CHUNK_SIZE = 65536
 _DEFAULT_MIME_TYPE = b'application/octet-stream'
 _TEXT_CONTENT_TYPE = b'text/plain'
 
-# Percent-encodings applied to quoted multipart header parameters, per the HTML5
-# form submission algorithm. Matches what browsers send.
+# Percent-encodings applied to quoted multipart header parameters.
 _HEADER_PARAM_ESCAPES = (
     (b'\r', b'%0D'),
     (b'\n', b'%0A'),
@@ -1064,7 +1063,13 @@ _HEADER_PARAM_ESCAPES = (
 
 
 def _escape_header_param(value: bytes) -> bytes:
-    """Percent-encode CR, LF and double quotes in a quoted multipart header parameter."""
+    """Percent-encode CR, LF and double quotes in a quoted multipart header parameter.
+
+    This is the escaping step of the multipart/form-data encoding algorithm in
+    https://html.spec.whatwg.org/#multipart-form-data, which is what browsers send.
+    The normalization step preceding it, which promotes a lone CR or LF to CRLF, is
+    not applied; either way both are percent-encoded.
+    """
     for char, replacement in _HEADER_PARAM_ESCAPES:
         value = value.replace(char, replacement)
     return value
