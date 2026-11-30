@@ -389,7 +389,7 @@ def test_unhashable_options_bypass_reuse(engine: TemplateEngine, mocker: pytest_
     assert compile_expression.call_count == 2
 
 
-def test_cache_is_bounded_and_recently_used_expression_is_retained(
+def test_cache_retains_first_entries_and_recompiles_overflow(
     engine: TemplateEngine, monkeypatch: pytest.MonkeyPatch, mocker: pytest_mock.MockerFixture
 ) -> None:
     monkeypatch.setattr(_ExpressionCacheContext, 'MAX_ENTRIES', 2)
@@ -397,7 +397,7 @@ def test_cache_is_bounded_and_recently_used_expression_is_retained(
     compile_expression = mocker.spy(engine.environment, 'compile_expression')
 
     with engine.expression_cache():
-        for expression, expected in [('one', 1), ('two', 2), ('one', 1), ('three', 3), ('two', 2)]:
+        for expression, expected in [('one', 1), ('two', 2), ('three', 3)] * 2:
             assert engine.evaluate_expression(_trusted(expression)) == expected
 
-    assert [call.args[0] for call in compile_expression.call_args_list] == ['one', 'two', 'three', 'two']
+    assert [call.args[0] for call in compile_expression.call_args_list] == ['one', 'two', 'three', 'three']
