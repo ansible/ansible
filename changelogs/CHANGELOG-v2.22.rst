@@ -4,13 +4,13 @@ ansible-core 2.22 "Thank You" Release Notes
 
 .. contents:: Topics
 
-v2.22.1rc1
-==========
+v2.22.1
+=======
 
 Release Summary
 ---------------
 
-| Release Date: 2026-11-23
+| Release Date: 2026-11-30
 | `Porting Guide <https://docs.ansible.com/ansible-core/2.22/porting_guides/porting_guide_core_2.22.html>`__
 
 Minor Changes
