@@ -4,13 +4,13 @@ ansible-core 2.20 "Good Times Bad Times" Release Notes
 
 .. contents:: Topics
 
-v2.20.12rc1
-===========
+v2.20.12
+========
 
 Release Summary
 ---------------
 
-| Release Date: 2026-11-23
+| Release Date: 2026-11-30
 | `Porting Guide <https://docs.ansible.com/ansible-core/2.20/porting_guides/porting_guide_core_2.20.html>`__
 
 Security Fixes

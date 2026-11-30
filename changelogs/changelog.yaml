@@ -489,6 +489,17 @@ releases:
     - mask_url_except.yml
     - sudo_moar_rs.yml
     release_date: '2026-10-27'
+  2.20.12:
+    changes:
+      release_summary: '| Release Date: 2026-11-30
+
+        | `Porting Guide <https://docs.ansible.com/ansible-core/2.20/porting_guides/porting_guide_core_2.20.html>`__
+
+        '
+    codename: Good Times Bad Times
+    fragments:
+    - 2.20.12_summary.yaml
+    release_date: '2026-11-30'
   2.20.12rc1:
     changes:
       bugfixes:
