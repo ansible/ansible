@@ -904,6 +904,17 @@ releases:
     - sudo_moar_rs.yml
     - user-busybox-password-lock.yml
     release_date: '2026-10-27'
+  2.21.7:
+    changes:
+      release_summary: '| Release Date: 2026-11-30
+
+        | `Porting Guide <https://docs.ansible.com/ansible-core/2.21/porting_guides/porting_guide_core_2.21.html>`__
+
+        '
+    codename: The Rain Song
+    fragments:
+    - 2.21.7_summary.yaml
+    release_date: '2026-11-30'
   2.21.7rc1:
     changes:
       bugfixes:
