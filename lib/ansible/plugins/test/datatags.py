@@ -2,7 +2,7 @@
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
 from __future__ import annotations
-from ansible._internal._datatag._tags import Origin, VaultedValue, SourceWasEncrypted, TrustedAsTemplate
+from ansible._internal._datatag._tags import Origin, SourceWasEncrypted, TrustedAsTemplate
 
 
 def is_trusted(data):
