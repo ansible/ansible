@@ -23,6 +23,11 @@ def read_lines(path):
         return file.readlines()
 
 
+def read_cpuinfo(name):
+    """Return the lines of the named /proc/cpuinfo fixture."""
+    return read_lines(os.path.join(os.path.dirname(__file__), '..', 'fixtures', 'cpuinfo', name))
+
+
 LSBLK_OUTPUT = b"""
 /dev/sda
 /dev/sda1                             32caaec3-ef40-4691-a3b6-438c3f9bc1c0
@@ -373,7 +378,7 @@ CPU_INFO_TEST_SCENARIOS = [
         'architecture': 'armv61',
         'nproc_out': 1,
         'sched_getaffinity': set([0]),
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/armv6-rev7-1cpu-cpuinfo')),
+        'name': 'armv6-rev7-1cpu-cpuinfo',
         'expected_result': {
             'processor': ['0', 'ARMv6-compatible processor rev 7 (v6l)'],
             'processor_cores': 1,
@@ -387,7 +392,7 @@ CPU_INFO_TEST_SCENARIOS = [
         'architecture': 'armv71',
         'nproc_out': 4,
         'sched_getaffinity': set([0, 1, 2, 3]),
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/armv7-rev4-4cpu-cpuinfo')),
+        'name': 'armv7-rev4-4cpu-cpuinfo',
         'expected_result': {
             'processor': [
                 '0', 'ARMv7 Processor rev 4 (v7l)',
@@ -406,7 +411,7 @@ CPU_INFO_TEST_SCENARIOS = [
         'architecture': 'aarch64',
         'nproc_out': 4,
         'sched_getaffinity': set([0, 1, 2, 3]),
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/aarch64-4cpu-cpuinfo')),
+        'name': 'aarch64-4cpu-cpuinfo',
         'expected_result': {
             'processor': [
                 '0', 'AArch64 Processor rev 4 (aarch64)',
@@ -425,7 +430,7 @@ CPU_INFO_TEST_SCENARIOS = [
         'architecture': 'arm64',
         'nproc_out': 4,
         'sched_getaffinity': set([0, 1, 2, 3]),
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/arm64-4cpu-cpuinfo')),
+        'name': 'arm64-4cpu-cpuinfo',
         'expected_result': {
             'processor': ['0', '1', '2', '3'],
             'processor_cores': 1,
@@ -439,7 +444,7 @@ CPU_INFO_TEST_SCENARIOS = [
         'architecture': 'armv71',
         'nproc_out': 8,
         'sched_getaffinity': set([0, 1, 2, 3, 4, 5, 6, 7]),
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/armv7-rev3-8cpu-cpuinfo')),
+        'name': 'armv7-rev3-8cpu-cpuinfo',
         'expected_result': {
             'processor': [
                 '0', 'ARMv7 Processor rev 3 (v7l)',
@@ -459,7 +464,7 @@ CPU_INFO_TEST_SCENARIOS = [
         },
     },
     {
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/ppc64-power7-rhel7-8cpu-cpuinfo')),
+        'name': 'ppc64-power7-rhel7-8cpu-cpuinfo',
         'architecture': 'ppc64',
         'nproc_out': 8,
         'sched_getaffinity': set([0, 1, 2, 3, 4, 5, 6, 7]),
@@ -482,7 +487,7 @@ CPU_INFO_TEST_SCENARIOS = [
         },
     },
     {
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/ppc64le-power8-24cpu-cpuinfo')),
+        'name': 'ppc64le-power8-24cpu-cpuinfo',
         'architecture': 'ppc64le',
         'nproc_out': 24,
         'sched_getaffinity': set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]),
@@ -521,7 +526,7 @@ CPU_INFO_TEST_SCENARIOS = [
         },
     },
     {
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/s390x-z13-2cpu-cpuinfo')),
+        'name': 's390x-z13-2cpu-cpuinfo',
         'architecture': 's390x',
         'nproc_out': 2,
         'sched_getaffinity': set([0, 1]),
@@ -537,7 +542,7 @@ CPU_INFO_TEST_SCENARIOS = [
         },
     },
     {
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/s390x-z14-64cpu-cpuinfo')),
+        'name': 's390x-z14-64cpu-cpuinfo',
         'architecture': 's390x',
         'nproc_out': 64,
         'sched_getaffinity': set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
@@ -555,7 +560,7 @@ CPU_INFO_TEST_SCENARIOS = [
         },
     },
     {
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/sparc-t5-debian-ldom-24vcpu')),
+        'name': 'sparc-t5-debian-ldom-24vcpu',
         'architecture': 'sparc64',
         'nproc_out': 24,
         'sched_getaffinity': set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]),
@@ -574,7 +579,7 @@ CPU_INFO_TEST_SCENARIOS = [
         'architecture': 'x86_64',
         'nproc_out': 2,
         'sched_getaffinity': set([0, 1]),
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/x86_64-2socket-1core-1cpu-cpuinfo')),
+        'name': 'x86_64-2socket-1core-1cpu-cpuinfo',
         'expected_result': {
             'processor': [
                 '0', 'GenuineIntel', 'Intel(R) Xeon(R) CPU E5-2680 v2 @ 2.80GHz',
@@ -598,7 +603,7 @@ CPU_INFO_TEST_SCENARIOS = [
         'architecture': 'x86_64',
         'nproc_out': 4,
         'sched_getaffinity': set([0, 1, 2, 3]),
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/x86_64-2socket-2core-2cpu-cpuinfo')),
+        'name': 'x86_64-2socket-2core-2cpu-cpuinfo',
         'expected_result': {
             'processor': [
                 '0', 'AuthenticAMD', 'Dual-Core AMD Opteron(tm) Processor 2216',
@@ -625,7 +630,7 @@ CPU_INFO_TEST_SCENARIOS = [
         'architecture': 'x86_64',
         'nproc_out': 4,
         'sched_getaffinity': set([0, 1, 2, 3]),
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/x86_64-2socket-2core-2cpu-nonzero-physid-cpuinfo')),
+        'name': 'x86_64-2socket-2core-2cpu-nonzero-physid-cpuinfo',
         'expected_result': {
             'processor': [
                 '0', 'AuthenticAMD', 'Dual-Core AMD Opteron(tm) Processor 2216',
@@ -650,7 +655,7 @@ CPU_INFO_TEST_SCENARIOS = [
         'architecture': 'x86_64',
         'nproc_out': 4,
         'sched_getaffinity': set([0, 1, 2, 3]),
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/x86_64-1socket-4core-8cpu-cpuinfo')),
+        'name': 'x86_64-1socket-4core-8cpu-cpuinfo',
         'expected_result': {
             'processor': [
                 '0', 'GenuineIntel', 'Intel(R) Core(TM) i7-4800MQ CPU @ 2.70GHz',
@@ -680,7 +685,7 @@ CPU_INFO_TEST_SCENARIOS = [
         },
     },
     {
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/x86_64-1socket-1core-8cpu-cpuinfo')),
+        'name': 'x86_64-1socket-1core-8cpu-cpuinfo',
         'architecture': 'x86_64',
         'nproc_out': 8,
         'sched_getaffinity': set([0, 1, 2, 3, 4, 5, 6, 7]),
@@ -710,7 +715,32 @@ CPU_INFO_TEST_SCENARIOS = [
         },
     },
     {
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/x86_64-4socket-1core-1cpu-cpuinfo')),
+        # Some systems report 'cpu cores : 0', which must not be used as a divisor.
+        'name': 'x86_64-1socket-0core-2cpu-cpuinfo',
+        'architecture': 'x86_64',
+        'nproc_out': 2,
+        'sched_getaffinity': set([0, 1]),
+        'expected_result': {
+            'processor': [
+                '0', 'GenuineIntel', 'Intel(R) Xeon(R) CPU E5-2680 v2 @ 2.80GHz',
+                '1', 'GenuineIntel', 'Intel(R) Xeon(R) CPU E5-2680 v2 @ 2.80GHz',
+            ],
+            'processor_cores': 1,
+            'processor_count': 1,
+            'processor_nproc': 2,
+            'processor_threads_per_core': 2,
+            'flags': [
+                'fpu', 'vme', 'de', 'pse', 'tsc', 'msr', 'pae', 'mce', 'cx8', 'apic', 'sep', 'mtrr', 'pge', 'mca', 'cmov', 'pat',
+                'pse36', 'clflush', 'mmx', 'fxsr', 'sse', 'sse2', 'ss', 'syscall', 'nx', 'pdpe1gb', 'rdtscp', 'lm', 'constant_tsc',
+                'arch_perfmon', 'rep_good', 'nopl', 'xtopology', 'cpuid', 'tsc_known_freq', 'pni', 'pclmulqdq', 'ssse3', 'cx16',
+                'pcid', 'sse4_1', 'sse4_2', 'x2apic', 'popcnt', 'tsc_deadline_timer', 'aes', 'xsave', 'avx', 'f16c', 'rdrand',
+                'hypervisor', 'lahf_lm', 'pti', 'fsgsbase', 'tsc_adjust', 'smep', 'erms', 'xsaveopt', 'arat',
+            ],
+            'processor_vcpus': 2
+        },
+    },
+    {
+        'name': 'x86_64-4socket-1core-1cpu-cpuinfo',
         'architecture': 'x86_64',
         'nproc_out': 4,
         'sched_getaffinity': set([0, 1, 2, 3]),
@@ -736,7 +766,7 @@ CPU_INFO_TEST_SCENARIOS = [
         },
     },
     {
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/x86_64-128socket-1core-1cpu-cpuinfo')),
+        'name': 'x86_64-128socket-1core-1cpu-cpuinfo',
         'architecture': 'x86_64',
         'nproc_out': 128,
         'sched_getaffinity': set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
@@ -893,7 +923,7 @@ CPU_INFO_TEST_SCENARIOS = [
         },
     },
     {
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/mips64-rev2-32cpu-cpuinfo')),
+        'name': 'mips64-rev2-32cpu-cpuinfo',
         'architecture': 'mips64',
         'nproc_out': 32,
         'sched_getaffinity': set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]),
@@ -940,7 +970,7 @@ CPU_INFO_TEST_SCENARIOS = [
         },
     },
     {
-        'cpuinfo': read_lines(os.path.join(os.path.dirname(__file__), '../fixtures/cpuinfo/x86_64-2socket-20core-20cpu-cpuinfo')),
+        'name': 'x86_64-2socket-20core-20cpu-cpuinfo',
         'architecture': 'x86_64',
         'nproc_out': 40,
         'sched_getaffinity': set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,

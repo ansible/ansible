@@ -8,17 +8,17 @@ import pytest
 
 from ansible.module_utils.facts.hardware import linux
 
-from . linux_data import CPU_INFO_TEST_SCENARIOS
+from . linux_data import CPU_INFO_TEST_SCENARIOS, read_cpuinfo
 
 
-@pytest.mark.parametrize('test', CPU_INFO_TEST_SCENARIOS)
+@pytest.mark.parametrize('test', CPU_INFO_TEST_SCENARIOS, ids=lambda test: test['name'])
 def test_get_cpu_info(mocker, test):
     module = mocker.Mock()
     inst = linux.LinuxHardware(module)
 
     mocker.patch('os.path.exists', return_value=False)
     mocker.patch('os.access', return_value=True)
-    mocker.patch('ansible.module_utils.facts.hardware.linux.get_file_lines', side_effect=[[], test['cpuinfo']])
+    mocker.patch('ansible.module_utils.facts.hardware.linux.get_file_lines', side_effect=[[], read_cpuinfo(test['name'])])
     mocker.patch('os.sched_getaffinity', create=True, return_value=test['sched_getaffinity'])
     module.run_command.return_value = (0, test['nproc_out'], '')
     collected_facts = {'ansible_architecture': test['architecture']}
@@ -26,14 +26,14 @@ def test_get_cpu_info(mocker, test):
     assert test['expected_result'] == inst.get_cpu_facts(collected_facts=collected_facts)
 
 
-@pytest.mark.parametrize('test', CPU_INFO_TEST_SCENARIOS)
+@pytest.mark.parametrize('test', CPU_INFO_TEST_SCENARIOS, ids=lambda test: test['name'])
 def test_get_cpu_info_nproc(mocker, test):
     module = mocker.Mock()
     inst = linux.LinuxHardware(module)
 
     mocker.patch('os.path.exists', return_value=False)
     mocker.patch('os.access', return_value=True)
-    mocker.patch('ansible.module_utils.facts.hardware.linux.get_file_lines', side_effect=[[], test['cpuinfo']])
+    mocker.patch('ansible.module_utils.facts.hardware.linux.get_file_lines', side_effect=[[], read_cpuinfo(test['name'])])
     mocker.patch('os.sched_getaffinity', create=True, side_effect=AttributeError)
     mocker.patch.object(module, 'get_bin_path', return_value='/usr/bin/nproc')
     module.run_command.return_value = (0, test['nproc_out'], '')
@@ -42,7 +42,7 @@ def test_get_cpu_info_nproc(mocker, test):
     assert test['expected_result'] == inst.get_cpu_facts(collected_facts=collected_facts)
 
 
-@pytest.mark.parametrize('test', CPU_INFO_TEST_SCENARIOS)
+@pytest.mark.parametrize('test', CPU_INFO_TEST_SCENARIOS, ids=lambda test: test['name'])
 def test_get_cpu_info_missing_arch(mocker, test):
     module = mocker.Mock()
     inst = linux.LinuxHardware(module)
@@ -50,7 +50,7 @@ def test_get_cpu_info_missing_arch(mocker, test):
     # ARM, Power, and zSystems will report incorrect processor count if architecture is not available
     mocker.patch('os.path.exists', return_value=False)
     mocker.patch('os.access', return_value=True)
-    mocker.patch('ansible.module_utils.facts.hardware.linux.get_file_lines', side_effect=[[], test['cpuinfo']])
+    mocker.patch('ansible.module_utils.facts.hardware.linux.get_file_lines', side_effect=[[], read_cpuinfo(test['name'])])
     mocker.patch('os.sched_getaffinity', create=True, return_value=test['sched_getaffinity'])
     module.run_command.return_value = (0, test['nproc_out'], '')
 

@@ -160,7 +160,6 @@ class LinuxHardware(Hardware):
 
         def _dd_socket():
             return {
-                'cores': [],
                 'core_count': 1,
                 'cpus': [],
                 'siblings': 1,
@@ -173,9 +172,8 @@ class LinuxHardware(Hardware):
         vendor_id_occurrence = 0
         model_name_occurrence = 0
         processor_occurrence = 0
-        physid = 0
-        coreid = 0
-        processorid = 0
+        physid = '0'
+        processorid = '0'
         sockets = collections.defaultdict(_dd_socket)
         zp = 0
         zmt = 0
@@ -198,27 +196,25 @@ class LinuxHardware(Hardware):
             return cpu_facts
 
         cpu_facts['processor'] = []
+        # This builds a map of the sockets and CPUs on the system. The logical
+        # CPU IDs are listed for each socket, 'core_count' is the number of
+        # physical cores in that socket, and 'siblings' is the number of
+        # logical CPUs in it (so threads per core is 'siblings' / 'core_count').
+        #
+        # Example output once /proc/cpuinfo is parsed:
+        # sockets = {
+        #     '0': {
+        #         'core_count': 2,
+        #         'cpus': ['0', '1'],
+        #         'siblings': 2
+        #     },
+        #     '1': {
+        #         'core_count': 2,
+        #          'cpus': ['2', '3'],
+        #          'siblings': 2
+        #      }
+        #  }
         for line in get_file_lines('/proc/cpuinfo'):
-            # This builds a map of the sockets, cores, and CPUs on the system.
-            # Cores and logical CPU IDs are listed for each socket. The value for
-            # 'siblings' indicates threads per core.
-            #
-            # Example output once /proc/cpuinfo is parsed:
-            # sockets = {
-            #     0: {
-            #         'core_count': 2,
-            #         'cores': [0, 1],
-            #         'cpus': [0, 1],
-            #         'siblings': 2
-            #     },
-            #     1: {
-            #         'core_count': 2,
-            #          'cores': [0, 1],
-            #          'cpus': [2, 3],
-            #          'siblings': 2
-            #      }
-            #  }
-
             data = line.split(":", 1)
             key = data[0].strip()
 
@@ -250,14 +246,14 @@ class LinuxHardware(Hardware):
                 if key == 'model name':
                     model_name_occurrence += 1
                 if key == 'processor':
-                    processorid = int(val)
+                    processorid = val
                     processor_occurrence += 1
                 i += 1
             elif key == 'physical id':
-                physid = int(val)
+                physid = val
             elif key == 'core id':
-                coreid = int(val)
-                sockets[physid]['cores'].append(coreid)
+                # Every logical CPU reports a 'core id', so this records which
+                # socket the CPU described by the current block belongs to.
                 sockets[physid]['cpus'].append(processorid)
             elif key == 'cpu cores':
                 sockets[physid]['core_count'] = int(val)
@@ -301,18 +297,23 @@ class LinuxHardware(Hardware):
             else:
                 if sockets:
                     cpu_facts['processor_count'] = len(sockets)
-                    cpu_facts['processor_vcpus'] = sum(len(s['cpus']) for s in sockets.values())
+
+                    # Fall back to the number of CPU entries in /proc/cpuinfo when no
+                    # logical CPU was recorded, which happens if the socket map was built
+                    # from 'cpu cores'/'siblings' lines without any 'core id' line.
+                    cpu_facts['processor_vcpus'] = sum(len(s['cpus']) for s in sockets.values()) or i
 
                     # 'siblings' is the number of logical CPUs per socket, so the number of
                     # threads per core is 'siblings' divided by that socket's core count.
                     # Index the first socket that is actually present rather than sockets[0],
-                    # since physical IDs do not always start at zero.
+                    # since physical IDs do not always start at zero. 'cpu cores' is reported
+                    # as 0 on some systems, so clamp the divisor to at least one core.
                     first_socket = next(iter(sockets.values()))
                     cpu_facts['processor_threads_per_core'] = round(
-                        first_socket['siblings'] / first_socket['core_count'])
+                        first_socket['siblings'] / max(first_socket['core_count'], 1))
 
                     # processor_cores is the total number of physical cores on the system.
-                    cpu_facts['processor_cores'] = sum(s['core_count'] for s in sockets.values())
+                    cpu_facts['processor_cores'] = sum(s['core_count'] for s in sockets.values()) or 1
                 else:
                     cpu_facts['processor_count'] = i
                     cpu_facts['processor_vcpus'] = i

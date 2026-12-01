@@ -1,2 +1,7 @@
 bugfixes:
   - facts - return the correct number of virtual CPUs on Linux systems with one physical core
+breaking_changes:
+  - facts - ``ansible_processor_cores`` on Linux now reports the total number of physical cores
+    across all sockets rather than the number of cores in a single socket. Multi-socket systems
+    will report a larger value than in previous versions. This matches what the Solaris and
+    NetBSD fact collectors already report.
