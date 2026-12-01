@@ -1,2 +1,3 @@
 minor_changes:
   - find - add ``username``, ``uid``, ``group``, and ``gid`` options to filter by file owner and group (https://github.com/ansible/ansible/issues/87652).
+  - find - evaluate ``contentfilter`` after all metadata filters so file contents are not read for files already excluded by owner, mode, age, or size.
