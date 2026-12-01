@@ -1,0 +1,2 @@
+bugfixes:
+  - "No longer print ``Module did not set no_log for`` runtime warnings for boolean options, path options, or options with choices (https://github.com/ansible/ansible/issues/87999, https://github.com/ansible/ansible/pull/88000)."
