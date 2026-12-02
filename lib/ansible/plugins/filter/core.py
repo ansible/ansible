@@ -52,7 +52,7 @@ def to_yaml(a, *_args, default_flow_style: bool | None = None, vault_behavior: s
     """Serialize input as terse flow-style YAML."""
 
     if vault_behavior and vault_behavior not in VaultBehaviors:
-        raise AnsibleFilterError(f"The vault parameter must be one of {', '.join(VaultBehaviors)}")
+        raise AnsibleFilterError(f"The vault parameter must be one of {", ".join(VaultBehaviors)}")
 
     behavior = VaultBehaviors(vault_behavior) if vault_behavior else VaultBehaviors.decrypt
 
