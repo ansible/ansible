@@ -882,6 +882,8 @@ def integration_environment(
         ANSIBLE_TEST_ANSIBLE_VERSION=get_ansible_version(),
         OUTPUT_DIR=test_dir,
         INVENTORY_PATH=os.path.abspath(inventory_path),
+        # Temporarily ignore DSA deprecation in cryptography 51.0.0
+        PYTHONWARNINGS='ignore:DSA is deprecated:UserWarning',
     )
 
     if timeout:
