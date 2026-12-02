@@ -301,8 +301,7 @@ class Play(Base, Taggable, CollectionSearch):
         t.args['_raw_params'] = 'flush_handlers'
         t.implicit = True
         t.set_loader(self._loader)
-        t.tags = ['always']
-
+        t.always_run = True
         flush_block.block = [t]
 
         # NOTE keep flush_handlers tasks even if a section has no regular tasks,

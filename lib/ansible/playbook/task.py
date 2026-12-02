@@ -99,6 +99,7 @@ class Task(Base, Conditional, Taggable, CollectionSearch, Notifiable, Delegatabl
         self._role = role
         self._parent = None
         self.implicit = False
+        self.always_run = False
         self._resolved_action: str | None = None
 
         if task_include:
