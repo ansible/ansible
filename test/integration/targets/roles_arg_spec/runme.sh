@@ -34,3 +34,14 @@ set -e
 # The task is tagged with 'foo' but we use 'bar' in the call below and expect
 # the validation task to run anyway since it is tagged 'always'.
 ansible-playbook test_tags.yml -i ../../inventory "$@" --tags bar | grep "a : Validating arguments against arg spec 'main' - Main entry point for role A."
+
+# Test that the validation task of a tagged role only runs when the role's tags
+# are selected, mirroring the behavior of play level arg spec validation.
+ansible-playbook test_role_tags.yml -i ../../inventory "$@" --tags mismatch > "${OUTPUT_DIR}/out_role_tags.txt" 2>&1
+[ "$(grep -c "Validating arguments against arg spec" "${OUTPUT_DIR}/out_role_tags.txt")" = "0" ]
+
+set +e
+ansible-playbook test_role_tags.yml -i ../../inventory "$@" --tags role_level_tag > "${OUTPUT_DIR}/out_role_tags.txt" 2>&1
+test $? -ne 0
+set -e
+grep "a : Validating arguments against arg spec 'main' - Main entry point for role A." "${OUTPUT_DIR}/out_role_tags.txt"

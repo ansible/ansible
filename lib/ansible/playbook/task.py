@@ -498,6 +498,7 @@ class Task(Base, Conditional, Taggable, CollectionSearch, Notifiable, Delegatabl
             new_me._role = self._role
 
         new_me.implicit = self.implicit
+        new_me.always_run = self.always_run
         new_me._resolved_action = self._resolved_action
         new_me._uuid = self._uuid
 
