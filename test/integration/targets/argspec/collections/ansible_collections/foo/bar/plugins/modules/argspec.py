@@ -126,6 +126,15 @@ def main():
             'maybe_password': {
                 'type': 'str',
             },
+            'bool_password': {
+                'type': 'bool',
+            },
+            'path_password': {
+                'type': 'path',
+            },
+            'choices_password': {
+                'choices': ['foo', 'bar'],
+            },
             'int': {
                 'type': 'int',
             },
