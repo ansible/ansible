@@ -399,8 +399,8 @@ class Role(Base, Conditional, Taggable, CollectionSearch, Delegatable):
                 },
             },
             'name': task_name,
+            'tags': ['always'] if not self.tags else [],
             'implicit': True,
-            'always_run': True,
         }
 
     def _load_role_yaml(self, subdir, main=None, allow_dir=False):
