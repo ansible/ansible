@@ -681,3 +681,121 @@
           - (homedir + '/wharevs.txt') in astest_list
       vars:
         homedir: "{{ test_user.home }}"
+
+- name: Test single_filesystem boundary handling
+  vars:
+    single_filesystem_dir: "{{ remote_tmp_dir_test }}/single_filesystem_test"
+  when: ansible_facts['system'] | default('') == 'Linux'
+  block:
+    - name: Create directories for single_filesystem tests
+      file:
+        path: "{{ single_filesystem_dir }}/{{ item }}"
+        state: directory
+      loop:
+        - local
+        - mount
+
+    - name: Mount tmpfs for single_filesystem boundary test
+      command:
+        cmd: "mount -t tmpfs -o size=1m tmpfs {{ single_filesystem_dir }}/mount"
+      register: single_filesystem_mount
+      failed_when: false
+
+    - name: Run single_filesystem assertions when tmpfs mount is available
+      when: single_filesystem_mount.rc == 0
+      block:
+        - name: Create nested directory inside tmpfs mount
+          file:
+            path: "{{ single_filesystem_dir }}/mount/nested"
+            state: directory
+
+        - name: Create test files across filesystems
+          copy:
+            dest: "{{ single_filesystem_dir }}/{{ item }}"
+            content: "data\n"
+          loop:
+            - local/local.txt
+            - mount/mounted.txt
+            - mount/nested/nested.txt
+
+        - name: Find files without single_filesystem
+          find:
+            paths: "{{ single_filesystem_dir }}"
+            recurse: true
+          register: single_filesystem_false_files
+
+        - name: Find files with single_filesystem
+          find:
+            paths: "{{ single_filesystem_dir }}"
+            recurse: true
+            single_filesystem: true
+          register: single_filesystem_true_files
+
+        - name: Assert single_filesystem skips files inside mounted filesystem
+          assert:
+            that:
+              - single_filesystem_false_files.matched == 3
+              - single_filesystem_true_files.files | map(attribute='path') | list == [single_filesystem_dir ~ '/local/local.txt']
+              - single_filesystem_true_files.examined < single_filesystem_false_files.examined
+
+        - name: Find directories with single_filesystem
+          find:
+            paths: "{{ single_filesystem_dir }}"
+            recurse: true
+            file_type: directory
+            single_filesystem: true
+          register: single_filesystem_true_dirs
+
+        - name: Assert mountpoint directory itself is returned without descending
+          assert:
+            that:
+              - single_filesystem_true_dirs.files | map(attribute='path') | sort == [single_filesystem_dir ~ '/local', single_filesystem_dir ~ '/mount']
+
+        - name: Create symlinks to same-filesystem and cross-filesystem directories
+          file:
+            src: "{{ item.src }}"
+            dest: "{{ single_filesystem_dir }}/{{ item.dest }}"
+            state: link
+          loop:
+            - src: "{{ single_filesystem_dir }}/local"
+              dest: link_same
+            - src: "{{ single_filesystem_dir }}/mount/nested"
+              dest: link_other
+
+        - name: Find files with follow and single_filesystem
+          find:
+            paths: "{{ single_filesystem_dir }}"
+            recurse: true
+            follow: true
+            single_filesystem: true
+          register: single_filesystem_follow
+
+        - name: Assert follow with single_filesystem skips cross-filesystem symlink target
+          assert:
+            that:
+              - single_filesystem_follow.files | map(attribute='path') | sort == [single_filesystem_dir ~ '/link_same/local.txt', single_filesystem_dir ~ '/local/local.txt']
+
+        - name: Find across multiple roots on different filesystems with single_filesystem
+          find:
+            paths:
+              - "{{ single_filesystem_dir }}"
+              - "{{ single_filesystem_dir }}/mount"
+            recurse: true
+            single_filesystem: true
+          register: single_filesystem_multi
+
+        - name: Assert each starting path uses its own filesystem boundary
+          assert:
+            that:
+              - single_filesystem_multi.matched == 3
+  always:
+    - name: Unmount tmpfs after single_filesystem test
+      command:
+        cmd: "umount {{ single_filesystem_dir }}/mount"
+      when: single_filesystem_mount.rc | default(1) == 0
+      failed_when: false
+
+    - name: Remove single_filesystem test directory
+      file:
+        path: "{{ single_filesystem_dir }}"
+        state: absent
