@@ -1,0 +1,2 @@
+bugfixes:
+  - apt - install the requested exact package version even when APT pins give another version a higher priority (https://github.com/ansible/ansible/issues/85147).

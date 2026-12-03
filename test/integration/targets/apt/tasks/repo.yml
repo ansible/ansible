@@ -1,4 +1,12 @@
 - block:
+  - name: Pin foo version 1.0.1 above the implicit version priority
+    copy:
+      dest: /etc/apt/preferences.d/foo
+      content: |
+        Package: foo
+        Pin: version 1.0.1
+        Pin-Priority: 1002
+
   - name: Install foo package version 1.0.0
     apt:
       name: foo=1.0.0
@@ -34,6 +42,11 @@
         - "dpkg_result is success"
         - "'1.0.1' in dpkg_result.stdout"
   always:
+    - name: Unpin foo
+      file:
+        path: /etc/apt/preferences.d/foo
+        state: absent
+
     - name: Clean up
       apt:
         name: foo
