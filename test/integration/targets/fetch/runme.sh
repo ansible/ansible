@@ -2,22 +2,21 @@
 
 set -eux
 
+export ANSIBLE_ROLES_PATH=../
+
 function cleanup {
-    ansible-playbook -i "${INVENTORY_PATH}" cleanup.yml -e "output_dir=${OUTPUT_DIR}" -b "$@"
+    ansible-playbook -i ../../inventory cleanup.yml -e "output_dir=${OUTPUT_DIR}" -b "$@"
     unset ANSIBLE_CACHE_PLUGIN
     unset ANSIBLE_CACHE_PLUGIN_CONNECTION
 }
 
 trap 'cleanup "$@"' EXIT
 
-# setup required roles
-ln -s ../../setup_remote_tmp_dir roles/setup_remote_tmp_dir
-
-# run old type role tests
-ansible-playbook -i ../../inventory run_fetch_tests.yml -e "output_dir=${OUTPUT_DIR}" "$@"
+# run the role tests
+ansible-playbook -i ../../inventory runme.yml -e "output_dir=${OUTPUT_DIR}" "$@"
 
 # run same test with become
-ansible-playbook -i ../../inventory run_fetch_tests.yml -e "output_dir=${OUTPUT_DIR}" -b "$@"
+ansible-playbook -i ../../inventory runme.yml -e "output_dir=${OUTPUT_DIR}" -b "$@"
 
 # run tests to avoid path injection from slurp when fetch uses become
 ansible-playbook -i ../../inventory injection/avoid_slurp_return.yml -e "output_dir=${OUTPUT_DIR}" "$@"
@@ -28,7 +27,7 @@ ansible-playbook -i ../../inventory injection/avoid_slurp_return.yml -e "output_
 export ANSIBLE_CACHE_PLUGIN=jsonfile
 export ANSIBLE_CACHE_PLUGIN_CONNECTION="${OUTPUT_DIR}/cache"
 # Create a non-root user account and configure SSH access for that account
-ansible-playbook -i "${INVENTORY_PATH}" setup_unreadable_test.yml -e "output_dir=${OUTPUT_DIR}" "$@"
+ansible-playbook -i ../../inventory setup_unreadable_test.yml -e "output_dir=${OUTPUT_DIR}" "$@"
 
 # Run the tests as the unprivileged user without become to test the use of the stat module from the fetch module
-ansible-playbook -i "${INVENTORY_PATH}" test_unreadable_with_stat.yml -e ansible_user=fetcher -e ansible_become=no -e "output_dir=${OUTPUT_DIR}" "$@"
+ansible-playbook -i ../../inventory test_unreadable_with_stat.yml -e ansible_user=fetcher -e ansible_become=no -e "output_dir=${OUTPUT_DIR}" "$@"

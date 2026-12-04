@@ -4,7 +4,7 @@
 
   tasks:
     - import_role:
-        name: fetch_tests
+        name: fetch
         tasks_from: setup.yml
       vars:
         # Keep the remote temp dir and cache the remote_tmp_dir fact. The directory itself
