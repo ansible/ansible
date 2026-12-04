@@ -97,7 +97,7 @@ notes:
     - Before 2.4 you always required O(name).
     - Globs are not supported in name, in other words, C(postgres*.service).
     - The service names might vary by specific OS/distribution.
-    - The order of execution when having multiple properties is to first enable/disable, then mask/unmask and then deal with the service state.
+    - The order of execution when having multiple properties is to first mask/unmask, then enable/disable and then deal with the service state.
       It has been reported that C(systemctl) can behave differently depending on the order of operations if you do the same manually.
 requirements:
     - A system managed by systemd.
