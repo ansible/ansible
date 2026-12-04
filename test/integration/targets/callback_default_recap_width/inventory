@@ -1,0 +1,9 @@
+[recap]
+short
+ext-korcsmaros-slk
+eic-guacamole-desktop-test-target
+零一二三四五六七八九
+
+[recap:vars]
+ansible_connection=local
+ansible_python_interpreter="{{ ansible_playbook_python }}"

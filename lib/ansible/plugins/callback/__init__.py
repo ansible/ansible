@@ -35,7 +35,7 @@ from ansible import constants as C
 from ansible.module_utils._internal import _datatag
 from ansible._internal._yaml import _dumper
 from ansible.plugins import AnsiblePlugin
-from ansible.utils.color import stringc
+from ansible.utils.color import stringc, text_width
 from ansible.utils.display import Display
 from ansible.vars.clean import strip_internal_keys, module_response_deepcopy
 from ansible.module_utils._internal._json._profiles import _fallback_to_str
@@ -511,6 +511,17 @@ class CallbackBase(AnsiblePlugin):
         else:
             item = result.get('_ansible_item_label', result.get('item'))  # RPFIX-9: FUTURE: this default shouldn't be here
         return item
+
+    @staticmethod
+    def _get_host_column_width(hosts: _c.Iterable[str], min_width: int, max_width: int | None = None) -> int:
+        """Terminal columns for a column of host names: the widest name, capped at ``max_width`` and at least ``min_width``.
+
+        Names wider than the result are not cut; they overflow the column.
+        """
+        widest = max((text_width(h) for h in hosts), default=0)
+        if max_width is not None:
+            widest = min(widest, max_width)
+        return max(min_width, widest)
 
     def _process_items(self, result: CallbackTaskResult) -> None:
         # just remove them as now they get handled by individual callbacks

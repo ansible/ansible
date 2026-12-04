@@ -142,6 +142,13 @@ export ANSIBLE_CHECK_MODE_MARKERS=0
 
 run_test default test.yml
 
+# PLAY RECAP host column with host names longer than 26 columns and a double-width
+# (CJK) name, with default, minimum and maximum widths.
+# --forks 1 keeps the per-host result lines in a fixed order.
+run_test recap_width test_recap_width.yml -i inventory_recap --forks 1
+ANSIBLE_RECAP_HOST_MIN_WIDTH=40 run_test recap_width_min test_recap_width.yml -i inventory_recap --forks 1
+ANSIBLE_RECAP_HOST_MAX_WIDTH=26 run_test recap_width_max test_recap_width.yml -i inventory_recap --forks 1
+
 set +e
 ANSIBLE_CALLBACKS_ENABLED=default run_test include_role_fails test_include_role_fails.yml
 set -e
