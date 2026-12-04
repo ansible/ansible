@@ -7,6 +7,10 @@ set -eux
 [ "$(ansible-playbook no_dupes.yml -i ../../inventory --tags acrossroles | grep -c '"msg": "A"')" = "1" ]
 [ "$(ansible-playbook no_dupes.yml -i ../../inventory --tags intasks | grep -c '"msg": "A"')" = "1" ]
 
+# Ensure no role dupes even when skipping the 'always' tag,
+# which does not exclude the implicit role_complete tasks
+[ "$(ansible-playbook no_dupes.yml -i ../../inventory --tags inroles --skip-tags always | grep -c '"msg": "A"')" = "1" ]
+
 # but still dupe across plays
 [ "$(ansible-playbook no_dupes.yml -i ../../inventory | grep -c '"msg": "A"')" = "3" ]
 

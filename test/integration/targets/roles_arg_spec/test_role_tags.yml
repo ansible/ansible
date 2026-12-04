@@ -1,0 +1,7 @@
+---
+- hosts: localhost
+  gather_facts: false
+  roles:
+      - role: a
+        tags:
+            - role_level_tag
