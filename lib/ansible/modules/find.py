@@ -336,43 +336,43 @@ from ansible.module_utils.basic import AnsibleModule
 
 class _Object:
     def __init__(self, **kwargs):
-        for k, v in kwargs.items():
-            setattr(self, k, v)
+        for key, value in kwargs.items():
+            setattr(self, key, value)
 
 
-def pfilter(f, patterns=None, excludes=None, use_regex=False):
+def pfilter(filename, patterns=None, excludes=None, use_regex=False):
     """filter using glob patterns"""
     if not patterns and not excludes:
         return True
 
     if use_regex:
         if patterns and not excludes:
-            for p in patterns:
-                r = re.compile(p)
-                if r.match(f):
+            for pattern in patterns:
+                regex = re.compile(pattern)
+                if regex.match(filename):
                     return True
 
         elif patterns and excludes:
-            for p in patterns:
-                r = re.compile(p)
-                if r.match(f):
-                    for e in excludes:
-                        r = re.compile(e)
-                        if r.match(f):
+            for pattern in patterns:
+                regex = re.compile(pattern)
+                if regex.match(filename):
+                    for exclude in excludes:
+                        regex = re.compile(exclude)
+                        if regex.match(filename):
                             return False
                     return True
 
     else:
         if patterns and not excludes:
-            for p in patterns:
-                if fnmatch.fnmatch(f, p):
+            for pattern in patterns:
+                if fnmatch.fnmatch(filename, pattern):
                     return True
 
         elif patterns and excludes:
-            for p in patterns:
-                if fnmatch.fnmatch(f, p):
-                    for e in excludes:
-                        if fnmatch.fnmatch(f, e):
+            for pattern in patterns:
+                if fnmatch.fnmatch(filename, pattern):
+                    for exclude in excludes:
+                        if fnmatch.fnmatch(filename, exclude):
                             return False
                     return True
 
@@ -417,17 +417,17 @@ def contentfilter(fsname, pattern, encoding, read_whole_file=False):
     prog = re.compile(pattern)
 
     try:
-        with open(fsname, encoding=encoding) as f:
+        with open(fsname, encoding=encoding) as file_handle:
             if read_whole_file:
-                return bool(prog.search(f.read()))
+                return bool(prog.search(file_handle.read()))
 
-            for line in f:
+            for line in file_handle:
                 if prog.match(line):
                     return True
 
-    except LookupError as e:
-        raise e
-    except UnicodeDecodeError as e:
+    except LookupError as ex:
+        raise ex
+    except UnicodeDecodeError as ex:
         if encoding is None:
             # Get the default encoding for the current locale
             # This is the same encoding that the open() function uses by default
@@ -436,7 +436,7 @@ def contentfilter(fsname, pattern, encoding, read_whole_file=False):
             # https://docs.python.org/3/library/functions.html#open
             encoding = f"{locale.getpreferredencoding(False).lower()} (Python default)"
         msg = f'Failed to decode the file {fsname!r} with encoding: {encoding}'
-        raise Exception(msg) from e
+        raise Exception(msg) from ex
     except Exception:
         pass
 
@@ -567,20 +567,20 @@ def main():
     filelist = []
     skipped = {}
 
-    def handle_walk_errors(e):
-        if e.errno in (errno.EPERM, errno.EACCES, errno.ENOENT):
-            skipped[e.filename] = to_text(e)
+    def handle_walk_errors(error):
+        if error.errno in (errno.EPERM, errno.EACCES, errno.ENOENT):
+            skipped[error.filename] = to_text(error)
             return
-        raise e
+        raise error
 
     if params['age'] is None:
         age = None
     else:
         # convert age to seconds:
-        m = re.match(r"^(-?\d+)(s|m|h|d|w)?$", params['age'].lower())
+        match = re.match(r"^(-?\d+)(s|m|h|d|w)?$", params['age'].lower())
         seconds_per_unit = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
-        if m:
-            age = int(m.group(1)) * seconds_per_unit.get(m.group(2), 1)
+        if match:
+            age = int(match.group(1)) * seconds_per_unit.get(match.group(2), 1)
         else:
             module.fail_json(age=params['age'], msg="failed to process age")
 
@@ -588,17 +588,17 @@ def main():
         size = None
     else:
         # convert size to bytes:
-        m = re.match(r"^(-?\d+)(b|k|m|g|t)?$", params['size'].lower())
+        match = re.match(r"^(-?\d+)(b|k|m|g|t)?$", params['size'].lower())
         bytes_per_unit = {"b": 1, "k": 1024, "m": 1024**2, "g": 1024**3, "t": 1024**4}
-        if m:
-            size = int(m.group(1)) * bytes_per_unit.get(m.group(2), 1)
+        if match:
+            size = int(match.group(1)) * bytes_per_unit.get(match.group(2), 1)
         else:
             module.fail_json(size=params['size'], msg="failed to process size")
 
     if params['limit'] is not None and params['limit'] <= 0:
         module.fail_json(msg="limit cannot be %d (use None for unlimited)" % params['limit'])
 
-    prune_paths = {os.path.abspath(p) for p in params['prune'] or []}
+    prune_paths = {os.path.abspath(path) for path in params['prune'] or []}
     now = time.time()
     msg = 'All paths examined'
     looked = 0
@@ -618,7 +618,7 @@ def main():
             for root, dirs, files in os.walk(npath, onerror=handle_walk_errors, followlinks=params['follow'], topdown=True):
                 if params['prune']:
                     dirs[:] = [
-                        d for d in dirs if os.path.abspath(os.path.join(root, d)) not in prune_paths
+                        dirname for dirname in dirs if os.path.abspath(os.path.join(root, dirname)) not in prune_paths
                     ]
                 looked = looked + len(files) + len(dirs)
                 entries = files + dirs
@@ -654,29 +654,29 @@ def main():
                         has_warnings = True
                         continue
 
-                    r = {'path': fsname}
+                    entry = {'path': fsname}
                     if params['file_type'] == 'any':
                         if (pfilter(fsobj, params['patterns'], params['excludes'], params['use_regex']) and
                                 agefilter(st, now, age, params['age_stamp']) and
                                 mode_filter(st, params['mode'], params['exact_mode'], module)):
 
-                            r.update(statinfo(st))
+                            entry.update(statinfo(st))
                             if stat.S_ISREG(st.st_mode) and params['get_checksum']:
-                                r['checksum'] = module.digest_from_file(fsname, params['checksum_algorithm'])
+                                entry['checksum'] = module.digest_from_file(fsname, params['checksum_algorithm'])
 
                             if stat.S_ISREG(st.st_mode):
                                 if sizefilter(st, size):
-                                    filelist.append(r)
+                                    filelist.append(entry)
                             else:
-                                filelist.append(r)
+                                filelist.append(entry)
 
                     elif stat.S_ISDIR(st.st_mode) and params['file_type'] == 'directory':
                         if (pfilter(fsobj, params['patterns'], params['excludes'], params['use_regex']) and
                                 agefilter(st, now, age, params['age_stamp']) and
                                 mode_filter(st, params['mode'], params['exact_mode'], module)):
 
-                            r.update(statinfo(st))
-                            filelist.append(r)
+                            entry.update(statinfo(st))
+                            filelist.append(entry)
 
                     elif stat.S_ISREG(st.st_mode) and params['file_type'] == 'file':
                         if (pfilter(fsobj, params['patterns'], params['excludes'], params['use_regex']) and
@@ -685,18 +685,18 @@ def main():
                                 contentfilter(fsname, params['contains'], params['encoding'], params['read_whole_file']) and
                                 mode_filter(st, params['mode'], params['exact_mode'], module)):
 
-                            r.update(statinfo(st))
+                            entry.update(statinfo(st))
                             if params['get_checksum']:
-                                r['checksum'] = module.digest_from_file(fsname, params['checksum_algorithm'])
-                            filelist.append(r)
+                                entry['checksum'] = module.digest_from_file(fsname, params['checksum_algorithm'])
+                            filelist.append(entry)
 
                     elif stat.S_ISLNK(st.st_mode) and params['file_type'] == 'link':
                         if (pfilter(fsobj, params['patterns'], params['excludes'], params['use_regex']) and
                                 agefilter(st, now, age, params['age_stamp']) and
                                 mode_filter(st, params['mode'], params['exact_mode'], module)):
 
-                            r.update(statinfo(st))
-                            filelist.append(r)
+                            entry.update(statinfo(st))
+                            filelist.append(entry)
 
                     if len(filelist) == params["limit"]:
                         # Breaks out of directory files loop only
@@ -705,8 +705,8 @@ def main():
 
                 if not params['recurse'] or len(filelist) == params["limit"]:
                     break
-        except Exception as e:
-            skipped[npath] = to_text(e)
+        except Exception as ex:
+            skipped[npath] = to_text(ex)
             module.warn("Skipped '%s' path due to this access issue: %s\n" % (to_text(npath), skipped[npath]))
             has_warnings = True
 
