@@ -49,3 +49,28 @@
       - git_result.after == test_branch_ref_head_id
   vars:
     prepared_string: diff --git a
+
+- name: Make the checkout differ from both the old and proposed remote
+  command: git commit --allow-empty -m local
+  args:
+    chdir: "{{ checkout_dir }}/ansible-repo"
+
+- name: Preview switching to a remote with different content
+  git:
+    repo: "{{ repo_dir }}/shallow"
+    dest: "{{ checkout_dir }}/ansible-repo"
+  check_mode: true
+  diff: true
+  register: preview
+
+- name: Read the remote URL after the preview
+  command: git config --get remote.origin.url
+  args:
+    chdir: "{{ checkout_dir }}/ansible-repo"
+  register: origin_url
+
+- assert:
+    that:
+      - preview is changed
+      - "'+2' in preview.diff.prepared.splitlines()"
+      - origin_url.stdout == 'file://' ~ repo_dir ~ '/shallow_branches/.git'

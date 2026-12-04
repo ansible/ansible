@@ -331,7 +331,6 @@ git_dir_before:
 
 import filecmp
 import os
-import pathlib
 import re
 import shlex
 import stat
@@ -682,14 +681,11 @@ def reset(git_path, module, dest):
     return module.run_command(cmd, check_rc=True, cwd=dest)
 
 
-def get_diff(module, git_path, dest, repo, remote, depth, bare, before, after, refspec, force):
+def get_diff(module, git_path, dest, before, after):
     """ Return the difference between 2 versions """
     if before is None:
         return {'prepared': '>> Newly checked out %s' % after}
     elif before != after:
-        # Ensure we have the object we are referring to during git diff !
-        git_version_used = git_version(git_path, module)
-        fetch(git_path, module, repo, dest, after, remote, depth, bare, refspec, git_version_used, force)
         cmd = [git_path, 'diff', before, after]
         (rc, out, err) = module.run_command(cmd, cwd=dest)
         if rc == 0 and out:
@@ -703,48 +699,55 @@ def get_diff(module, git_path, dest, repo, remote, depth, bare, before, after, r
     return {}
 
 
-def get_sha_hash(module: AnsibleModule, git_path: str, remote: str, version: str, cwd: str) -> str:
-    if cwd is None or not (working_dir := pathlib.Path(cwd)).exists():
-        working_dir = pathlib.Path(module.tmpdir) / "tmp_repo"
-        working_dir.mkdir(exist_ok=True)
-        module.run_command([git_path, 'init'], cwd=working_dir)  # Create a bare repo
-        module.run_command([git_path, 'remote', 'add', 'origin', remote], cwd=working_dir)
-
-    # This command's error message is descriptive enough for our purposes, so we set check_rc to True and let it bail
-    module.run_command([git_path, 'fetch', '--dry-run', remote, version], cwd=working_dir, check_rc=True)
-
-    # Should only succeed when 'version' is a valid revision
-    return version
-
-
-def get_remote_head(git_path, module, dest, version, remote, bare):
-    cloning = False
-    cwd = None
-    tag = False
-    cmd = [git_path, 'ls-remote', remote]
-    if remote == module.params['repo']:
-        cloning = True
-    elif remote == 'file://' + os.path.expanduser(module.params['repo']):
-        cloning = True
+def fetch_check_mode_revision(git_path, module, dest, bare, repo, ref, revision='FETCH_HEAD'):
+    """Fetch into a temporary repository so the diff can read both revisions."""
+    preview = os.path.join(module.tmpdir, 'preview')
+    git_version_used = git_version(git_path, module)
+    if dest is None:
+        module.run_command([git_path, 'init', preview], check_rc=True)
     else:
-        cwd = dest
+        module.run_command([git_path, 'clone', '--shared', '--no-checkout', '--', dest, preview], check_rc=True)
+        config = os.path.join(get_repo_path(dest, bare), 'config')
+        if git_version_used is not None and git_version_used >= LooseVersion('1.7.10'):
+            module.run_command([git_path, 'config', '--add', 'include.path', config], cwd=preview, check_rc=True)
+        else:
+            # Older Git versions do not support config includes.
+            shutil.copyfile(config, os.path.join(preview, '.git', 'config'))
+
+    # Subsequent Git commands, including the diff, use the temporary object store.
+    module.run_command_environ_update.update(GIT_DIR=os.path.join(preview, '.git'), GIT_WORK_TREE=preview)
+    cmd = [git_path, 'fetch', '--no-tags', '--update-head-ok']
+    if module.params['depth'] and git_version_used is not None and git_version_used >= LooseVersion('1.9.1'):
+        cmd.extend(['--depth', str(module.params['depth'])])
+    if module.params['force']:
+        cmd.append('--force')
+    module.run_command(cmd + ['--', repo, ref], cwd=dest, check_rc=True)
+    rc, out, err = module.run_command([git_path, 'rev-parse', '--verify', f'{revision}^{{commit}}'], cwd=dest, check_rc=True)
+    return out.strip()
+
+
+def get_remote_head(git_path, module, dest, version, repo, bare, remote=None):
+    cwd = dest if remote is not None else None
+    tag = False
+    cmd = [git_path, 'ls-remote', repo]
     if version == 'HEAD':
-        if cloning:
+        if remote is None:
             # cloning the repo, just get the remote's HEAD version
             cmd.extend(['-h', 'HEAD'])
         else:
             head_branch = get_head_branch(git_path, module, dest, remote, bare)
             cmd.extend(['-h', '--', shlex.quote(f'refs/heads/{head_branch}')])
-    elif is_remote_branch(git_path, module, dest, remote, version):
+    elif is_remote_branch(git_path, module, dest, repo, version):
         cmd.extend(['-h', f'refs/heads/{version}'])
-    elif is_remote_tag(git_path, module, dest, remote, version):
+    elif is_remote_tag(git_path, module, dest, repo, version):
         tag = True
-        cmd.extend(['-t', f'refs/tags/{version}*'])
+        cmd.extend(['-t', f'refs/tags/{version}', f'refs/tags/{version}^{{}}'])
     else:
         # Appears to be a sha hash. Checking requires special action
-        rev = get_sha_hash(module, git_path, remote, version, cwd)
-
-        return rev
+        refspec = module.params['refspec']
+        if refspec:
+            return fetch_check_mode_revision(git_path, module, cwd, bare, repo, refspec, version)
+        return fetch_check_mode_revision(git_path, module, cwd, bare, repo, version)
 
     (rc, out, err) = module.run_command(cmd, check_rc=True, cwd=cwd)
     if len(out) < 1:
@@ -761,7 +764,9 @@ def get_remote_head(git_path, module, dest, version, remote, bare):
             elif tag.endswith(version):
                 out = tag
 
-    rev = out.split()[0]
+    rev, ref = out.split()[:2]
+    if module._diff and cwd is not None and module.run_command([git_path, 'cat-file', '-e', rev], cwd=cwd)[0] != 0:
+        return fetch_check_mode_revision(git_path, module, cwd, bare, repo, ref.removesuffix('^{}'))
     return rev
 
 
@@ -1381,7 +1386,7 @@ def main():
             remote_head = get_remote_head(git_path, module, dest, version, repo, bare)
             result.update(changed=True, after=remote_head)
             if module._diff:
-                diff = get_diff(module, git_path, dest, repo, remote, depth, bare, result['before'], result['after'], refspec, force)
+                diff = get_diff(module, git_path, dest, result['before'], result['after'])
                 if diff:
                     result['diff'] = diff
             module.exit_json(**result)
@@ -1426,11 +1431,10 @@ def main():
         result.update(remote_url_changed=remote_url_changed)
 
         if module.check_mode:
-            remote_head = get_remote_head(git_path, module, dest, version, remote, bare)
+            remote_head = get_remote_head(git_path, module, dest, version, repo, bare, remote)
             result.update(changed=(result['before'] != remote_head or remote_url_changed), after=remote_head)
-            # FIXME: This diff should fail since the new remote_head is not fetched yet?!
             if module._diff:
-                diff = get_diff(module, git_path, dest, repo, remote, depth, bare, result['before'], result['after'], refspec, force)
+                diff = get_diff(module, git_path, dest, result['before'], result['after'])
                 if diff:
                     result['diff'] = diff
             module.exit_json(**result)
@@ -1464,7 +1468,7 @@ def main():
     if result['before'] != result['after'] or local_mods or submodules_updated or remote_url_changed:
         result.update(changed=True)
         if module._diff:
-            diff = get_diff(module, git_path, dest, repo, remote, depth, bare, result['before'], result['after'], refspec, force)
+            diff = get_diff(module, git_path, dest, result['before'], result['after'])
             if diff:
                 result['diff'] = diff
 
