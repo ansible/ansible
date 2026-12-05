@@ -1,0 +1,5 @@
+bugfixes:
+  - ssh agent - defer importing ``cryptography`` DSA classes until a DSA key is
+    actually handled so ``CryptographyDeprecationWarning`` is not emitted on
+    unrelated commands with ``cryptography >= 51.0.0``
+    (https://github.com/ansible/ansible/issues/88014).

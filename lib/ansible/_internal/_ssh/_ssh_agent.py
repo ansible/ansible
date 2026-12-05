@@ -14,12 +14,6 @@ import typing as t
 
 try:
     from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric.dsa import (
-        DSAParameterNumbers,
-        DSAPrivateKey,
-        DSAPublicKey,
-        DSAPublicNumbers,
-    )
     from cryptography.hazmat.primitives.asymmetric.ec import (
         EllipticCurve,
         EllipticCurvePrivateKey,
@@ -43,14 +37,14 @@ else:
     HAS_CRYPTOGRAPHY = True
 
     CryptoPublicKey = t.Union[
-        DSAPublicKey,
+        'DSAPublicKey',
         EllipticCurvePublicKey,
         Ed25519PublicKey,
         RSAPublicKey,
     ]
 
     CryptoPrivateKey = t.Union[
-        DSAPrivateKey,
+        'DSAPrivateKey',
         EllipticCurvePrivateKey,
         Ed25519PrivateKey,
         RSAPrivateKey,
@@ -58,7 +52,13 @@ else:
 
 
 if t.TYPE_CHECKING:
-    from cryptography.hazmat.primitives.asymmetric.dsa import DSAPrivateNumbers
+    from cryptography.hazmat.primitives.asymmetric.dsa import (
+        DSAParameterNumbers,
+        DSAPrivateKey,
+        DSAPrivateNumbers,
+        DSAPublicKey,
+        DSAPublicNumbers,
+    )
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateNumbers
     from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateNumbers
 
@@ -280,16 +280,6 @@ class PrivateKeyMsg(Msg):
                     mpint(rsa_pn.p),
                     mpint(rsa_pn.q),
                 )
-            case DSAPrivateKey():
-                dsa_pn: DSAPrivateNumbers = private_key.private_numbers()
-                return DSAPrivateKeyMsg(
-                    KeyAlgo.DSA,
-                    mpint(dsa_pn.public_numbers.parameter_numbers.p),
-                    mpint(dsa_pn.public_numbers.parameter_numbers.q),
-                    mpint(dsa_pn.public_numbers.parameter_numbers.g),
-                    mpint(dsa_pn.public_numbers.y),
-                    mpint(dsa_pn.x),
-                )
             case EllipticCurvePrivateKey():
                 ecdsa_pn: EllipticCurvePrivateNumbers = private_key.private_numbers()
                 key_size = private_key.key_size
@@ -320,6 +310,19 @@ class PrivateKeyMsg(Msg):
                     binary_string(private_bytes + public_bytes),
                 )
             case _:
+                # Lazy import to avoid CryptographyDeprecationWarning on cryptography >= 51.0.0 when DSA is unused.
+                from cryptography.hazmat.primitives.asymmetric.dsa import DSAPrivateKey
+
+                if isinstance(private_key, DSAPrivateKey):
+                    dsa_pn: DSAPrivateNumbers = private_key.private_numbers()
+                    return DSAPrivateKeyMsg(
+                        KeyAlgo.DSA,
+                        mpint(dsa_pn.public_numbers.parameter_numbers.p),
+                        mpint(dsa_pn.public_numbers.parameter_numbers.q),
+                        mpint(dsa_pn.public_numbers.parameter_numbers.g),
+                        mpint(dsa_pn.public_numbers.y),
+                        mpint(dsa_pn.x),
+                    )
                 raise NotImplementedError(private_key)
 
 
@@ -402,6 +405,9 @@ class PublicKeyMsg(Msg):
             case KeyAlgo.ED25519:
                 return Ed25519PublicKey.from_public_bytes(self.enc_a)
             case KeyAlgo.DSA:
+                # Lazy import to avoid CryptographyDeprecationWarning on cryptography >= 51.0.0 when DSA is unused.
+                from cryptography.hazmat.primitives.asymmetric.dsa import DSAParameterNumbers, DSAPublicNumbers
+
                 return DSAPublicNumbers(self.y, DSAParameterNumbers(self.p, self.q, self.g)).public_key()
             case _:
                 raise NotImplementedError(type)
@@ -409,15 +415,6 @@ class PublicKeyMsg(Msg):
     @staticmethod
     def from_public_key(public_key: CryptoPublicKey) -> PublicKeyMsg:
         match public_key:
-            case DSAPublicKey():
-                dsa_pn: DSAPublicNumbers = public_key.public_numbers()
-                return DSAPublicKeyMsg(
-                    KeyAlgo.DSA,
-                    mpint(dsa_pn.parameter_numbers.p),
-                    mpint(dsa_pn.parameter_numbers.q),
-                    mpint(dsa_pn.parameter_numbers.g),
-                    mpint(dsa_pn.y),
-                )
             case EllipticCurvePublicKey():
                 return EcdsaPublicKeyMsg(
                     getattr(KeyAlgo, f'ECDSA{public_key.curve.key_size}'),
@@ -443,6 +440,18 @@ class PublicKeyMsg(Msg):
                 rsa_pn: RSAPublicNumbers = public_key.public_numbers()
                 return RSAPublicKeyMsg(KeyAlgo.RSA, mpint(rsa_pn.e), mpint(rsa_pn.n))
             case _:
+                # Lazy import to avoid CryptographyDeprecationWarning on cryptography >= 51.0.0 when DSA is unused.
+                from cryptography.hazmat.primitives.asymmetric.dsa import DSAPublicKey
+
+                if isinstance(public_key, DSAPublicKey):
+                    dsa_pn: DSAPublicNumbers = public_key.public_numbers()
+                    return DSAPublicKeyMsg(
+                        KeyAlgo.DSA,
+                        mpint(dsa_pn.parameter_numbers.p),
+                        mpint(dsa_pn.parameter_numbers.q),
+                        mpint(dsa_pn.parameter_numbers.g),
+                        mpint(dsa_pn.y),
+                    )
                 raise NotImplementedError(public_key)
 
     @functools.cached_property
