@@ -1,0 +1,4 @@
+bugfixes:
+  - ssh agent - capture ``cryptography`` DSA import errors and deprecation
+    warnings at module import time and emit them only when a DSA key is used
+    (https://github.com/ansible/ansible/issues/88014).

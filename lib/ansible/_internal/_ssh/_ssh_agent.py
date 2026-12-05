@@ -11,15 +11,25 @@ import hashlib
 import socket
 import types
 import typing as t
+import warnings
+
+_DSA_IMPORT_ERROR: ImportError | None = None
+_DSA_WARNINGS: list[warnings.WarningMessage] = []
 
 try:
     from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric.dsa import (
-        DSAParameterNumbers,
-        DSAPrivateKey,
-        DSAPublicKey,
-        DSAPublicNumbers,
-    )
+
+    try:
+        with warnings.catch_warnings(record=True) as _DSA_WARNINGS:
+            warnings.simplefilter('always')
+            from cryptography.hazmat.primitives.asymmetric.dsa import (
+                DSAParameterNumbers,
+                DSAPrivateKey,
+                DSAPublicKey,
+                DSAPublicNumbers,
+            )
+    except ImportError as ex:
+        _DSA_IMPORT_ERROR = ex
     from cryptography.hazmat.primitives.asymmetric.ec import (
         EllipticCurve,
         EllipticCurvePrivateKey,
@@ -42,19 +52,47 @@ except ImportError:
 else:
     HAS_CRYPTOGRAPHY = True
 
-    CryptoPublicKey = t.Union[
-        DSAPublicKey,
-        EllipticCurvePublicKey,
-        Ed25519PublicKey,
-        RSAPublicKey,
-    ]
+    if t.TYPE_CHECKING or _DSA_IMPORT_ERROR is None:
+        CryptoPublicKey = t.Union[
+            DSAPublicKey,
+            EllipticCurvePublicKey,
+            Ed25519PublicKey,
+            RSAPublicKey,
+        ]
 
-    CryptoPrivateKey = t.Union[
-        DSAPrivateKey,
-        EllipticCurvePrivateKey,
-        Ed25519PrivateKey,
-        RSAPrivateKey,
-    ]
+        CryptoPrivateKey = t.Union[
+            DSAPrivateKey,
+            EllipticCurvePrivateKey,
+            Ed25519PrivateKey,
+            RSAPrivateKey,
+        ]
+    else:
+        CryptoPublicKey = t.Union[
+            EllipticCurvePublicKey,
+            Ed25519PublicKey,
+            RSAPublicKey,
+        ]
+
+        CryptoPrivateKey = t.Union[
+            EllipticCurvePrivateKey,
+            Ed25519PrivateKey,
+            RSAPrivateKey,
+        ]
+
+
+def _emit_dsa_warnings() -> None:
+    if _DSA_IMPORT_ERROR is not None:
+        raise _DSA_IMPORT_ERROR
+
+    for warning in _DSA_WARNINGS:
+        warnings.warn_explicit(
+            warning.message,
+            warning.category,
+            warning.filename,
+            warning.lineno,
+            module=__name__,
+            registry=globals().setdefault('__warningregistry__', {}),
+        )
 
 
 if t.TYPE_CHECKING:
@@ -280,7 +318,8 @@ class PrivateKeyMsg(Msg):
                     mpint(rsa_pn.p),
                     mpint(rsa_pn.q),
                 )
-            case DSAPrivateKey():
+            case _ if _DSA_IMPORT_ERROR is None and isinstance(private_key, DSAPrivateKey):
+                _emit_dsa_warnings()
                 dsa_pn: DSAPrivateNumbers = private_key.private_numbers()
                 return DSAPrivateKeyMsg(
                     KeyAlgo.DSA,
@@ -402,6 +441,7 @@ class PublicKeyMsg(Msg):
             case KeyAlgo.ED25519:
                 return Ed25519PublicKey.from_public_bytes(self.enc_a)
             case KeyAlgo.DSA:
+                _emit_dsa_warnings()
                 return DSAPublicNumbers(self.y, DSAParameterNumbers(self.p, self.q, self.g)).public_key()
             case _:
                 raise NotImplementedError(type)
@@ -409,7 +449,8 @@ class PublicKeyMsg(Msg):
     @staticmethod
     def from_public_key(public_key: CryptoPublicKey) -> PublicKeyMsg:
         match public_key:
-            case DSAPublicKey():
+            case _ if _DSA_IMPORT_ERROR is None and isinstance(public_key, DSAPublicKey):
+                _emit_dsa_warnings()
                 dsa_pn: DSAPublicNumbers = public_key.public_numbers()
                 return DSAPublicKeyMsg(
                     KeyAlgo.DSA,
