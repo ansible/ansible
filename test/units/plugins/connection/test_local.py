@@ -242,20 +242,16 @@ class TestLocalConnectionClass(unittest.TestCase):
 
         for flags, expect_ctty in (('-H -S', False), ('--stdin', False), ('-HS', False), ('-H', True)):
             conn = _make_connection(become=_SudoBecome(flags), pipelining=False, timeout=2)
-            captured = {}
-
-            def fake_popen(*args, _captured=captured, **kwargs):
-                _captured.update(kwargs)
-                raise OSError('stop')
 
             with (
                 mock.patch('ansible.plugins.connection.local.pty.openpty', return_value=(101, 102)),
                 mock.patch('ansible.plugins.connection.local.os.close'),
-                mock.patch('ansible.plugins.connection.local.subprocess.Popen', side_effect=fake_popen),
+                mock.patch('ansible.plugins.connection.local.subprocess.Popen', side_effect=OSError('stop')) as popen_mock,
                 self.assertRaises(OSError),
             ):
                 conn.exec_command('true', sudoable=True)
 
+            captured = popen_mock.call_args.kwargs
             self.assertEqual('preexec_fn' in captured, expect_ctty, f'flags={flags!r}')
             self.assertEqual(bool(captured.get('start_new_session')), expect_ctty, f'flags={flags!r}')
 
