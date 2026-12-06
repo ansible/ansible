@@ -42,6 +42,7 @@ import getpass
 import os
 import pty
 import selectors
+import shlex
 import shutil
 import subprocess
 import termios
@@ -126,10 +127,13 @@ class Connection(ConnectionBase):
             except OSError as ex:
                 display.debug(f"Unable to open pty: {ex}")
             else:
-                # Start a new session and set the PTY secondary as its controlling terminal so
-                # privilege escalation tools that require /dev/tty (such as doas) use this PTY.
-                popen_kwargs['start_new_session'] = True
-                popen_kwargs['preexec_fn'] = _set_controlling_tty
+                if not self._become_reads_password_from_stdin():
+                    # Start a new session and set the PTY secondary as its controlling terminal so
+                    # privilege escalation tools that require /dev/tty (such as doas) use this PTY.
+                    # Skip when sudo explicitly reads passwords from stdin (-S/--stdin), where
+                    # attaching a controlling terminal triggers sudo's TTY/use_pty job-control path.
+                    popen_kwargs['start_new_session'] = True
+                    popen_kwargs['preexec_fn'] = _set_controlling_tty
 
         try:
             p = subprocess.Popen(
@@ -171,6 +175,19 @@ class Connection(ConnectionBase):
 
         display.debug("done with local.exec_command()")
         return p.returncode, stdout, stderr
+
+    def _become_reads_password_from_stdin(self) -> bool:
+        """Return True when become explicitly reads passwords from stdin (e.g. sudo -S/--stdin)."""
+        if not self.become or getattr(self.become, 'name', None) != 'sudo':
+            return False
+        try:
+            flags = self.become.get_option('become_flags') or ''
+        except KeyError:
+            return False
+        for flag in shlex.split(to_text(flags)):
+            if flag in ('-S', '--stdin') or (flag.startswith('-') and not flag.startswith('--') and 'S' in flag[1:]):
+                return True
+        return False
 
     def _ensure_become_success(self, p: subprocess.Popen, pty_primary: int | None, sudoable: bool) -> tuple[bytes, bytes]:
         """

@@ -187,7 +187,7 @@ class TestLocalConnectionClass(unittest.TestCase):
 
         real_openpty = local.pty.openpty
         real_os_read = os.read
-        pty_primary_fds: set[int] = set()
+        pty_primary_fds = set()
 
         def tracking_openpty():
             primary, secondary = real_openpty()
@@ -215,7 +215,7 @@ class TestLocalConnectionClass(unittest.TestCase):
         become = _DummyBecome(prompt='doas password:', password='secret')
         conn = _make_connection(become=become, pipelining=False, timeout=2)
 
-        closed: list[int] = []
+        closed = []
         with (
             mock.patch('ansible.plugins.connection.local.pty.openpty', return_value=(101, 102)),
             mock.patch('ansible.plugins.connection.local.os.close', side_effect=closed.append),
@@ -225,6 +225,39 @@ class TestLocalConnectionClass(unittest.TestCase):
             conn.exec_command('true', sudoable=True)
 
         self.assertEqual(set(closed), {101, 102})
+
+    def test_exec_command_skips_controlling_tty_for_sudo_stdin(self):
+        """sudo with -S/--stdin reads from stdin and should not attach a controlling terminal."""
+        class _SudoBecome(_DummyBecome):
+            name = 'sudo'
+
+            def __init__(self, flags):
+                super().__init__(prompt='[sudo] password:', password='secret')
+                self._flags = flags
+
+            def get_option(self, option, hostvars=None, playcontext=None):
+                if option == 'become_flags':
+                    return self._flags
+                return super().get_option(option, hostvars=hostvars, playcontext=playcontext)
+
+        for flags, expect_ctty in (('-H -S', False), ('--stdin', False), ('-HS', False), ('-H', True)):
+            conn = _make_connection(become=_SudoBecome(flags), pipelining=False, timeout=2)
+            captured = {}
+
+            def fake_popen(*args, _captured=captured, **kwargs):
+                _captured.update(kwargs)
+                raise OSError('stop')
+
+            with (
+                mock.patch('ansible.plugins.connection.local.pty.openpty', return_value=(101, 102)),
+                mock.patch('ansible.plugins.connection.local.os.close'),
+                mock.patch('ansible.plugins.connection.local.subprocess.Popen', side_effect=fake_popen),
+                self.assertRaises(OSError),
+            ):
+                conn.exec_command('true', sudoable=True)
+
+            self.assertEqual('preexec_fn' in captured, expect_ctty, f'flags={flags!r}')
+            self.assertEqual(bool(captured.get('start_new_session')), expect_ctty, f'flags={flags!r}')
 
     def test_exec_command_become_dev_tty_without_parent_ctty(self):
         """Works when the worker process itself has no controlling terminal (setsid)."""
