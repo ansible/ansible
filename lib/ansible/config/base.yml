@@ -1826,6 +1826,18 @@ INJECT_FACTS_AS_VARS:
   - {key: inject_facts_as_vars, section: defaults}
   type: boolean
   version_added: "2.5"
+PERSISTENT_MODULE_EXECUTION:
+  default: False
+  description:
+    - Reuse one pre-warmed interpreter per connection to execute Python modules, forking a child per task instead of starting a new interpreter each time.
+    - Each task still runs in its own process, so module isolation is unchanged.
+    - Only applies to connection plugins that support it, and only when the target interpreter is the one the controller itself is running.
+    - Tasks using become, async, or a non-Python module always fall back to starting a new interpreter.
+  env: [{name: ANSIBLE_PERSISTENT_MODULE_EXECUTION}]
+  ini:
+  - {key: persistent_module_execution, section: defaults}
+  type: boolean
+  version_added: "2.23"
 MODULE_IGNORE_EXTS:
   name: Module ignore extensions
   default: "{{ REJECT_EXTS + ['.yaml', '.yml', '.ini'] }}"

@@ -23,6 +23,11 @@ from ansible import constants as C
 from ansible.errors import AnsibleError, AnsibleConnectionFailure, AnsibleActionSkip, AnsibleActionFail, AnsibleAuthenticationFailure
 from ansible.executor.module_common import modify_module, _BuiltModule
 from ansible.executor.interpreter_discovery import discover_interpreter, InterpreterDiscoveryRequiredError
+from ansible.executor._persistent_module_runner import (
+    PersistentModuleRunnerError,
+    env_string_to_dict,
+    interpreter_matches_controller,
+)
 from ansible.module_utils._internal import _traceback
 from ansible.module_utils.common.arg_spec import ArgumentSpecValidator
 from ansible.module_utils.errors import UnsupportedError
@@ -1170,7 +1175,11 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
         args_file_path = None
         remote_module_path = None
         remote_files = []
-        if not self._is_pipelining_enabled(module_style) or wrap_async:
+        use_persistent = self._can_use_persistent_module_execution(module_style, module_shebang, wrap_async)
+
+        # A persistent interpreter is handed the payload directly, so like
+        # pipelining it needs neither a tmpdir nor a file transfer.
+        if (not self._is_pipelining_enabled(module_style) and not use_persistent) or wrap_async:
             if tmpdir is None:
                 self._make_tmp_path()
                 tmpdir = self._connection._shell.tmpdir
@@ -1288,12 +1297,18 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
             self._fixup_perms2(remote_files, self._get_remote_user())
 
         # actually execute
-        res = self._low_level_execute_command(
-            module_cmd,
-            sudoable=not module_bits.has_become,
-            in_data=module_in_data,
-            process_result=module_bits.process_result,
-        )
+        res = None
+
+        if use_persistent:
+            res = self._execute_module_persistent(module_shebang, module_data, environment_string, module_bits)
+
+        if res is None:
+            res = self._low_level_execute_command(
+                module_cmd,
+                sudoable=not module_bits.has_become,
+                in_data=module_in_data,
+                process_result=module_bits.process_result,
+            )
 
         # parse the main result
         utr = self._parse_returned_data(res, module_bits.serialization_profile)
@@ -1320,6 +1335,81 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
 
         display.debug("done with _execute_module (%s, %s)" % (module_name, module_args))
         return utr.as_result_dict(for_round_trip=True)
+
+    def _can_use_persistent_module_execution(self, module_style: str, module_shebang: str | None, wrap_async: bool) -> bool:
+        """Can this module run in the connection's pre-warmed interpreter?
+
+        Only when the payload is interchangeable with what that interpreter has
+        already imported, and when nothing about the task needs a process of its
+        own. Everything else falls back to a fresh interpreter.
+        """
+        if not C.config.get_config_value('PERSISTENT_MODULE_EXECUTION'):
+            return False
+
+        if not getattr(self._connection, 'supports_persistent_module_execution', False):
+            return False
+
+        # Only AnsiballZ Python payloads; 'old'/'binary'/'non_native_want_json'
+        # styles need an args file and a real argv.
+        if module_style != 'new' or wrap_async:
+            return False
+
+        # become needs a process running as somebody else.
+        if self._connection.become and resource_from_fqcr(self._connection.transport) != 'network_cli':
+            return False
+
+        if not module_shebang:
+            return False
+
+        # A shebang carrying interpreter arguments (e.g. "python3 -u") changes
+        # interpreter behaviour we would not be reproducing.
+        parts = module_shebang.removeprefix('#!').strip().split()
+        if len(parts) != 1:
+            return False
+
+        # The payload bundles the controller's module_utils. Reusing the already
+        # imported copy is only sound when it came from the same installation.
+        return interpreter_matches_controller(parts[0])
+
+    def _execute_module_persistent(
+        self,
+        module_shebang: str,
+        module_data: bytes,
+        environment_string: str,
+        module_bits: _BuiltModule,
+    ) -> LowLevelExecuteCommandResult | None:
+        """Run an AnsiballZ payload in the connection's pre-warmed interpreter.
+
+        Returns ``None`` to mean "could not, use the normal path"; the caller
+        must stay able to fall back, since a helper can fail to start for
+        reasons that say nothing about the task.
+        """
+        if (env := env_string_to_dict(environment_string)) is None:
+            display.vvv('persistent module execution: unparsable environment, using a new interpreter')
+            return None
+
+        interpreter = module_shebang.removeprefix('#!').strip()
+
+        try:
+            runner = self._connection.get_persistent_module_runner(interpreter)
+            rc, stdout, stderr = runner.execute(module_data, env)
+        except PersistentModuleRunnerError as ex:
+            display.warning(f'Persistent module execution unavailable, falling back to a new interpreter: {ex}')
+            self._connection.discard_persistent_module_runner(interpreter)
+            return None
+
+        rc, stdout, stderr = module_bits.process_module_result(rc, stdout, stderr)
+
+        out = to_text(stdout, errors='surrogate_then_replace')
+        err = to_text(stderr, errors='surrogate_then_replace')
+
+        return LowLevelExecuteCommandResult(
+            rc=rc,
+            stdout=out,
+            stdout_lines=out.splitlines(),
+            stderr=err,
+            stderr_lines=err.splitlines(),
+        )
 
     def _parse_returned_data(self, res: LowLevelExecuteCommandResult, profile: str) -> _task.UnifiedTaskResult:
         try:

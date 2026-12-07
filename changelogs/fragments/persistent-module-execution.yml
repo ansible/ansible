@@ -1,0 +1,6 @@
+minor_changes:
+  - local connection - add an opt-in ``persistent_module_execution`` setting (``ANSIBLE_PERSISTENT_MODULE_EXECUTION``)
+    that reuses one pre-warmed interpreter to execute Python modules, forking a child per task instead of starting a new
+    interpreter and re-importing ``module_utils`` for every task. Each task still runs in its own process, so module
+    isolation is unchanged. Tasks using become, async, a non-Python module, or an interpreter other than the one the
+    controller is running fall back to starting a new interpreter.

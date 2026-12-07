@@ -69,6 +69,11 @@ class ConnectionBase(AnsiblePlugin):
     module_implementation_preferences = ('',)  # type: t.Iterable[str]
     allow_executable = True
 
+    # Set by connections that can keep a pre-warmed interpreter around and fork
+    # it per module execution, rather than starting a new one for every task.
+    # See ansible.executor._persistent_module_runner.
+    supports_persistent_module_execution = False
+
     # the following control whether or not the connection supports the
     # persistent connection framework or not
     supports_persistence = False

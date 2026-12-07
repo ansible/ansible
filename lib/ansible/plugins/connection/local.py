@@ -47,6 +47,7 @@ import typing as t
 
 import ansible.constants as C
 from ansible.errors import AnsibleError, AnsibleFileNotFound, AnsibleConnectionFailure
+from ansible.executor._persistent_module_runner import PersistentModuleRunner, PersistentModuleRunnerPool
 from ansible.module_utils.common.text.converters import to_bytes, to_native, to_text
 from ansible.plugins.connection import ConnectionBase
 from ansible.utils.display import Display
@@ -61,10 +62,15 @@ class Connection(ConnectionBase):
     transport = 'local'
     has_pipelining = True
 
+    # The target is this very machine, so a pre-warmed interpreter can execute
+    # module payloads directly. See ansible.executor._persistent_module_runner.
+    supports_persistent_module_execution = True
+
     def __init__(self, *args: t.Any, **kwargs: t.Any) -> None:
 
         super(Connection, self).__init__(*args, **kwargs)
         self.cwd = None
+        self._module_runners = PersistentModuleRunnerPool()
         try:
             self.default_user = getpass.getuser()
         except OSError:
@@ -284,6 +290,15 @@ class Connection(ConnectionBase):
     def reset(self) -> None:
         pass
 
+    def get_persistent_module_runner(self, interpreter: str) -> PersistentModuleRunner:
+        """Return the pre-warmed interpreter for ``interpreter``, starting it if needed."""
+        return self._module_runners.get(interpreter)
+
+    def discard_persistent_module_runner(self, interpreter: str) -> None:
+        """Drop a runner that failed, so the next task starts a fresh one."""
+        self._module_runners.discard(interpreter)
+
     def close(self) -> None:
-        """ terminate the connection; nothing to do here """
+        """ terminate the connection; shut down any pre-warmed interpreters """
+        self._module_runners.close()
         self._connected = False
