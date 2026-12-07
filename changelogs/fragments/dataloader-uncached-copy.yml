@@ -1,0 +1,3 @@
+minor_changes:
+  - DataLoader - ``load_from_file`` no longer deep-copies data that it parsed but did not cache (for example with ``cache='none'``),
+    which speeds up loading large inventory sources.

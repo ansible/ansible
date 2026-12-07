@@ -106,6 +106,7 @@ class DataLoader:
         # Check if the file has been cached and use the cached data if available
         if cache != 'none' and file_name in self._FILE_CACHE:
             parsed_data = self._FILE_CACHE[file_name]
+            shared = True
         else:
             file_data = self.get_text_file_contents(file_name)
 
@@ -120,13 +121,12 @@ class DataLoader:
                 parsed_data = SourceWasEncrypted().tag(parsed_data)
 
             # Cache the file contents for next time based on the cache option
-            if cache == 'all':
-                self._FILE_CACHE[file_name] = parsed_data
-            elif cache == 'vaulted' and SourceWasEncrypted.is_tagged_on(file_data):
+            shared = cache == 'all' or (cache == 'vaulted' and SourceWasEncrypted.is_tagged_on(file_data))
+            if shared:
                 self._FILE_CACHE[file_name] = parsed_data
 
-        # Return the parsed data, optionally deep-copied for safety
-        if unsafe:
+        # Return the parsed data, deep-copied for safety when the cache also holds it
+        if unsafe or not shared:
             return parsed_data
         else:
             return copy.deepcopy(parsed_data)

@@ -320,3 +320,18 @@ def test_get_text_file_contents_strict(encoding: str | None) -> None:
         assert Origin.is_tagged_on(loaded)
         assert not SourceWasEncrypted.is_tagged_on(loaded)
         assert not TrustedAsTemplate.is_tagged_on(loaded)
+
+
+@pytest.mark.parametrize("cache, copied", (('none', False), ('all', True)))
+def test_load_from_file_copies_only_cached_data(tmp_path: pathlib.Path, cache: str, copied: bool) -> None:
+    """Data the cache also holds is returned as a copy; freshly parsed, uncached data is returned as-is."""
+    path = tmp_path / 'vars.yml'
+    path.write_text('a: [1, 2]\n')
+    loader = DataLoader()
+
+    with patch('ansible.parsing.dataloader.copy.deepcopy', wraps=__import__('copy').deepcopy) as deepcopy:
+        first = loader.load_from_file(str(path), cache=cache)
+
+    assert deepcopy.called is copied
+    first['a'].append(3)
+    assert loader.load_from_file(str(path), cache=cache) == {'a': [1, 2]}
