@@ -113,6 +113,41 @@ class TestActionBase(unittest.TestCase):
         results = action_base.run()
         self.assertEqual(results, {'changed': False, 'failed': False})
 
+    def test_get_argspec_from_docs(self):
+        mock_task = MagicMock()
+        action_base = DerivedActionBase(mock_task, MagicMock(), PlayContext(), None, None, None)
+
+        resolved = MagicMock()
+        resolved.plugin_resolved_path = '/fake/path/to/argspec_docs.py'
+
+        doc = {
+            'options': {
+                'alpha': {'type': 'str'},
+                'nested': {'type': 'dict', 'suboptions': {'flag': {'type': 'bool', 'default': False}}},
+            },
+            'restrictions': [
+                {'exclusive': 'alpha, beta'},
+                {'required': 'alpha', 'if': 'state', 'equals': 'present'},
+            ],
+        }
+
+        with (
+            patch.object(action_base, '_get_module', return_value=resolved),
+            patch('ansible.plugins.action.get_docstring', return_value=(doc, None, None, None)) as mock_get_docstring,
+        ):
+            result = action_base._get_argspec_from_docs('argspec_docs')
+            argspec, restrictions = result
+
+            # the result is cached, documentation is only loaded once
+            self.assertIs(action_base._get_argspec_from_docs('argspec_docs'), result)
+
+        self.assertEqual(mock_get_docstring.call_count, 1)
+        self.assertEqual(argspec['alpha'], {'type': 'str'})
+        self.assertEqual(argspec['nested']['options']['flag'], {'type': 'bool', 'default': False})
+        self.assertIs(argspec['nested']['apply_defaults'], True)
+        self.assertEqual(restrictions['mutually_exclusive'], [['alpha', 'beta']])
+        self.assertEqual(restrictions['required_if'], [['state', 'present', ['alpha']]])
+
     def test_ensure_invocation_disabled(self):
         mock_task = MagicMock()
         mock_task.no_log = False
@@ -160,11 +195,27 @@ class TestActionBase(unittest.TestCase):
 
         with (
             patch.object(C.config, 'get_config_value', return_value=True),
+            patch.object(action_base, '_get_module', return_value=MagicMock()),
             patch.object(action_base, '_get_argspec_from_docs', return_value=None),
         ):
             result = action_base._ensure_invocation({})
 
         self.assertEqual(result, {'invocation': {'module_args': dict(secret='value')}})
+
+    def test_ensure_invocation_action_only(self):
+        mock_task = MagicMock()
+        mock_task.no_log = False
+        mock_task.args = dict(secret='value')
+
+        action_base = DerivedActionBase(mock_task, MagicMock(), PlayContext(), None, None, None)
+
+        with (
+            patch.object(C.config, 'get_config_value', return_value=True),
+            patch.object(action_base, '_get_module', side_effect=AnsibleError('no module')),
+        ):
+            result = action_base._ensure_invocation({})
+
+        self.assertNotIn('invocation', result)
 
     @pytest.mark.usefixtures('collection_loader')
     def test_action_base__configure_module(self):

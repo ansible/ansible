@@ -54,7 +54,7 @@ Example of DOCUMENTATION with restrictions::
           equals: y
 
         # required_by
-        - description: x is required if b or c are set
+        - description: b and c are required if x is set
           required: x
           by: [b, c]
 """

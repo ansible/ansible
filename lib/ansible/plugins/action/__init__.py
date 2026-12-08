@@ -118,6 +118,11 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
         self._argspec_cache: dict[str, tuple[dict, dict] | None] = {}
 
     def _ensure_invocation(self, result, task_vars=None):
+        """
+        Add or remove the ``invocation`` key of a task result, honoring ``INJECT_INVOCATION``.
+        Action plugins that want invocation output should call this before returning their result.
+        """
+
         if not C.config.get_config_value('INJECT_INVOCATION', variables=task_vars or {}, templar=self._templar):
             result.pop('invocation', None)
             return result
@@ -130,11 +135,19 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
             result['invocation'] = "CENSORED: no_log is set for this task"
             return result
 
+        module_name = self._task.resolved_action or self._task.action
+
+        try:
+            # only inject when there is a module implementation to describe
+            self._get_module(module_name)
+        except AnsibleError:
+            return result
+
         module_args = self._task.args.copy()
 
         # best effort masking of documented no_log parameters
         try:
-            spec_info = self._get_argspec_from_docs(self._task.resolved_action or self._task.action)
+            spec_info = self._get_argspec_from_docs(module_name)
         except (AnsibleError, TypeError, ValueError):
             # docs are unavailable or malformed, still log invocation but without masking
             spec_info = None
@@ -192,7 +205,7 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
         if self._connection._shell.tmpdir is None and self._early_needs_tmp_path():
             self._make_tmp_path()
 
-        return self._ensure_invocation(result, task_vars=task_vars)
+        return result
 
     def validate_argument_spec(self, argument_spec=None,
                                mutually_exclusive=None,
@@ -497,7 +510,7 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
             self._shared_loader_obj.fragment_loader,
             ignore_errors=True,
             plugin_type='module',
-        ).get('doc') or {}
+        )[0] or {}
 
         argspec = get_options_from_doc(doc.get('options') or {})
         restrictions = get_restrictions_from_doc(doc.get('restrictions') or [])
