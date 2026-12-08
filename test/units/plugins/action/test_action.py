@@ -106,12 +106,65 @@ class TestActionBase(unittest.TestCase):
         mock_task.async_val = None
         action_base = DerivedActionBase(mock_task, mock_connection, play_context, None, None, None)
         results = action_base.run()
-        self.assertEqual(results, {})
+        self.assertEqual(results, {'changed': False, 'failed': False})
 
         mock_task.async_val = 0
         action_base = DerivedActionBase(mock_task, mock_connection, play_context, None, None, None)
         results = action_base.run()
-        self.assertEqual(results, {})
+        self.assertEqual(results, {'changed': False, 'failed': False})
+
+    def test_ensure_invocation_disabled(self):
+        mock_task = MagicMock()
+        mock_task.no_log = False
+        mock_task.args = dict(secret='value')
+
+        action_base = DerivedActionBase(mock_task, MagicMock(), PlayContext(), None, None, None)
+
+        with patch.object(C.config, 'get_config_value', return_value=False):
+            result = action_base._ensure_invocation({'invocation': {'module_args': dict(secret='value')}})
+
+        self.assertNotIn('invocation', result)
+
+    def test_ensure_invocation_no_log(self):
+        mock_task = MagicMock()
+        mock_task.no_log = True
+        mock_task.args = dict(secret='value')
+
+        action_base = DerivedActionBase(mock_task, MagicMock(), PlayContext(), None, None, None)
+
+        with patch.object(C.config, 'get_config_value', return_value=True):
+            result = action_base._ensure_invocation({})
+
+        self.assertEqual(result, {'invocation': 'CENSORED: no_log is set for this task'})
+
+    def test_ensure_invocation_preserves_existing(self):
+        mock_task = MagicMock()
+        mock_task.no_log = False
+        mock_task.args = dict(secret='value')
+
+        action_base = DerivedActionBase(mock_task, MagicMock(), PlayContext(), None, None, None)
+
+        invocation = {'module_args': dict(secret='CENSORED')}
+
+        with patch.object(C.config, 'get_config_value', return_value=True):
+            result = action_base._ensure_invocation({'invocation': invocation})
+
+        self.assertIs(result['invocation'], invocation)
+
+    def test_ensure_invocation_adds_args(self):
+        mock_task = MagicMock()
+        mock_task.no_log = False
+        mock_task.args = dict(secret='value')
+
+        action_base = DerivedActionBase(mock_task, MagicMock(), PlayContext(), None, None, None)
+
+        with (
+            patch.object(C.config, 'get_config_value', return_value=True),
+            patch.object(action_base, '_get_argspec_from_docs', return_value=None),
+        ):
+            result = action_base._ensure_invocation({})
+
+        self.assertEqual(result, {'invocation': {'module_args': dict(secret='value')}})
 
     @pytest.mark.usefixtures('collection_loader')
     def test_action_base__configure_module(self):

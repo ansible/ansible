@@ -1,72 +1,88 @@
 # Copyright: Contributors to the Ansible project
-# GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+# Simplified BSD License (see licenses/simplified_bsd.txt or https://opensource.org/licenses/BSD-2-Clause)
 """
-Utilities to create module/plugin specs from their documentation.
+Utilities to create module/plugin argument specs from their documentation.
 
-# example usage:
+Example usage::
 
-    #prep
-    argpsec = get_options_from_docs(doc.get('options', {}))
-    restrictions = get_restrictions_from_doc(doc.get('restrictions', {}))
+    # prep
+    argspec = get_options_from_doc(doc.get('options', {}))
+    restrictions = get_restrictions_from_doc(doc.get('restrictions', []))
 
     # do
     validated = validate_spec(argspec, restrictions, task_params)
 
-    # error handle
-    if valided.error_messages:
-        raise ActionFail({'msg': 'Validation of arguments failed:\n%s' % '\n'.join(validated.error_messages), 'argument_errors': validatec.error_messages})
+    # error handling
+    if validated.error_messages:
+        raise ActionFail({
+            'msg': 'Validation of arguments failed:\\n%s' % '\\n'.join(validated.error_messages),
+            'argument_errors': validated.error_messages,
+        })
 
     # get info
-    final_params = valided.validated_parameters
-    no_log_values = valided._no_log_values
+    final_params = validated.validated_parameters
+    no_log_values = validated._no_log_values
     aliases = validated._aliases
 
-'''
-example of DOCUMENTATION with requirements:
+Example of DOCUMENTATION with restrictions::
 
     options:
-         ...jkk
+        ... option definitions, as usual ...
     notes:
-         ...
+        ...
     requirements:
-         ...
+        ...
     restrictions:
         # mutually_exclusive
-       - description: You cannot use 'a' and 'b' at the same time
-         exclusive: a, b
-       - description: You cannot use 'c' and 'x' at the same time
-         exclusive: c, x
+        - description: You cannot use 'a' and 'b' at the same time
+          exclusive: a, b
+        - description: You cannot use 'c' and 'x' at the same time
+          exclusive: c, x
 
         # required_together
-       - description: 'a' and 'b' required together
-         together: a, b
+        - description: 'a' and 'b' are required together
+          together: a, b
 
         # required_one_of
-       - description: at least one of a or b is required
-         one_of: a, b
+        - description: at least one of a or b is required
+          one_of: a, b
 
-         # required_if
-       - description: if x is set to y, a,b and c are required
-         required: [a,b,c]
-         if: x
-         equals: y
+        # required_if
+        - description: if x is set to y, a, b and c are required
+          required: [a, b, c]
+          if: x
+          equals: y
 
-         # required_by
-       - required: x
-         description: x is required if b or c are set
-         by: [b,c]
-'''
+        # required_by
+        - description: x is required if b or c are set
+          required: x
+          by: [b, c]
 """
 from __future__ import annotations
 
-import typing as _t
-
 from ansible.module_utils.common.arg_spec import ArgumentSpecValidator
 from ansible.module_utils.common._collections_compat import Sequence
-from ansible.module_utils.six import string_types
 
 
-ARGS_DOCS_KEYS = ("aliases", "choices", "default", "elements", "no_log", "required", "type")
+ARGS_DOCS_KEYS = ("aliases", "choices", "default", "elements", "fallback", "no_log", "required", "type")
+
+# documented restriction key -> ArgumentSpecValidator keyword
+RESTRICTION_KEYS = {
+    'exclusive': 'mutually_exclusive',
+    'together': 'required_together',
+    'one_of': 'required_one_of',
+}
+
+
+def _to_list(value, key):
+    """ normalize a documented restriction value into a list """
+    if isinstance(value, str):
+        return [item.strip() for item in value.split(',') if item.strip()]
+
+    if not isinstance(value, Sequence):
+        raise TypeError("restriction '%s' must be a string or a list" % key)
+
+    return list(value)
 
 
 def option_to_spec(option, deprecate=None) -> dict:
@@ -77,12 +93,11 @@ def option_to_spec(option, deprecate=None) -> dict:
 
     # handle suboptions
     if "suboptions" in option:
-        add_options_from_doc(spec, option["suboptions"], deprecate)
+        suboptions = option["suboptions"] or {}
+        spec["options"] = get_options_from_doc(suboptions, deprecate)
 
-        for sub in spec["options"].values():
-            # check if we need to apply_defults
-            if "default" in sub or "fallback" in sub:
-                spec["apply_defaults"] = True
+        if any("default" in sub or "fallback" in sub for sub in spec["options"].values()):
+            spec["apply_defaults"] = True
 
     # Use passed-in function to handle deprecations
     if deprecate is not None and 'deprecated' in option:
@@ -92,39 +107,33 @@ def option_to_spec(option, deprecate=None) -> dict:
 
 
 def restriction_to_spec(r):
-    """ read documented restriction and create spec restriction """
+    """ read documented restriction, return the spec keyword it maps to and its value """
 
-    name = None
-    rest = None  # normally a list except for 'required_by'
+    if not isinstance(r, dict):
+        raise TypeError('restrictions entries must be dictionaries')
+
     if 'required' in r:
         if 'by' in r:
-            name = 'required_by'
-            rest = {r['required']: r['by']}
-        elif 'if' in r:
-            name = 'required_if'
-            rest = [r['if'], r['equals'], r['required']]
-    else:
-        for ding in ('exclusive', 'together', 'one_of'):
-            if ding in r:
+            return 'required_by', {r['required']: _to_list(r['by'], 'by')}
 
-                if isinstance(r[ding], string_types):
-                    rest = r[ding].spit(',')
-                elif not isinstance(r[ding], Sequence):
-                    raise TypeError('must be a list!')
-                else:
-                    rest = r[ding]
+        if 'if' in r:
+            if 'equals' not in r:
+                raise TypeError("restriction with 'if' must also provide 'equals'")
 
-                if len(rest) < 2:
-                    raise TypeError('must have multiple elements')
+            return 'required_if', [r['if'], r['equals'], _to_list(r['required'], 'required')]
 
-                if ding == 'exclusive':
-                    name = 'mutually_exclusive'
-                else:
-                    name = 'required_%s' % ding
-                break
-            else:
-                raise Exception('unknown restriction!')
-    return rest
+        raise TypeError("restriction with 'required' must also provide 'if' or 'by'")
+
+    for doc_key, spec_key in RESTRICTION_KEYS.items():
+        if doc_key in r:
+            rest = _to_list(r[doc_key], doc_key)
+
+            if len(rest) < 2:
+                raise TypeError("restriction '%s' must have multiple elements" % doc_key)
+
+            return spec_key, rest
+
+    raise TypeError('unknown restriction!')
 
 
 def add_options_from_doc(argspec, options, deprecate=None):
@@ -132,33 +141,39 @@ def add_options_from_doc(argspec, options, deprecate=None):
     for n, o in sorted(options.items()):
         argspec[n] = option_to_spec(o, deprecate)
 
-
-def get_options_from_doc(options, deprecate=None):
-    """ Add option doc entries into argspec """
-    argspec = {}
-    add_options_from_doc(argspec, options, deprecate)
     return argspec
 
 
-def add_restrictions_from_doc(restrict_args, restrictions):
-    """ add restriction doc entries into argspec """
+def get_options_from_doc(options, deprecate=None):
+    """ Create an argspec from documented options """
+    return add_options_from_doc({}, options, deprecate)
+
+
+def add_restrictions_from_doc(restrictions, restrict_args):
+    """ Add documented restriction entries into the restriction keyword arguments """
     for r in restrictions:
-        restrict_args.append(restriction_to_spec(r))
+        name, value = restriction_to_spec(r)
+
+        # required_by is a single dict, the others are lists of lists
+        if name == 'required_by':
+            restrict_args.setdefault(name, {}).update(value)
+        else:
+            restrict_args.setdefault(name, []).append(value)
+
+    return restrict_args
 
 
 def get_restrictions_from_doc(restrictions):
-    """ add restriction doc entries into argspec """
-    reargs = {}
-    add_restrictions_from_doc(reargs, restrictions)
-    return reargs
+    """ Create ArgumentSpecValidator restriction keyword arguments from documented restrictions """
+    return add_restrictions_from_doc(restrictions or [], {})
 
 
 def validate_spec(spec, restrictions, task_args):
-
+    """ Validate task arguments against the given argspec and restrictions """
     validator = ArgumentSpecValidator(spec, **restrictions)
     return validator.validate(task_args)
 
 
 def validate_spec_from_plugin(plugin):
-    # take plugin object (name?), get docs and process with above
-    pass
+    """ Validate arguments for a plugin object using its documentation """
+    raise NotImplementedError('validate_spec_from_plugin is not implemented yet')
