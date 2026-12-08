@@ -428,9 +428,6 @@ class APK(CLIMgr):
 
     CLI = 'apk'
 
-    # name-version-release, for example musl-1.2.5-r10, as printed by ``apk info -v``
-    _NVR = re.compile(r'^(?P<name>.+)-(?P<version>[^-]+)-(?P<release>r\d+)$')
-
     def list_installed(self):
         cmd = [self._cli, 'query', '--installed', '--fields', 'name,version', '--format', 'json', '*']
         rc, out, err = module.run_command(cmd, handle_exceptions=False)
@@ -445,7 +442,8 @@ class APK(CLIMgr):
 
     def get_package_details(self, package):
         if isinstance(package, str):
-            match = self._NVR.match(package)
+            # name-version-release, for example musl-1.2.5-r10, as printed by ``apk info -v``
+            match = re.match(r'^(?P<name>.+)-(?P<version>[^-]+)-(?P<release>r\d+)$', package)
             if match:
                 return match.groupdict()
             # no release, for example base-files-1683~e94d4f2022 from apk-tools 3
