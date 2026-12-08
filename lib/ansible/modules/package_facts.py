@@ -428,14 +428,32 @@ class APK(CLIMgr):
 
     CLI = 'apk'
 
+    # name-version-release, for example musl-1.2.5-r10, as printed by ``apk info -v``
+    _NVR = re.compile(r'^(?P<name>.+)-(?P<version>[^-]+)-(?P<release>r\d+)$')
+
     def list_installed(self):
         cmd = [self._cli, 'query', '--installed', '--fields', 'name,version', '--format', 'json', '*']
         rc, out, err = module.run_command(cmd, handle_exceptions=False)
+        if rc == 0:
+            return json.loads(out)
+
+        # ``apk query`` needs apk-tools 3 (Alpine 3.23+), older releases only know ``apk info -v``
+        rc, out, err = module.run_command([self._cli, 'info', '-v'], handle_exceptions=False)
         if rc != 0:
             raise Exception(f"Unable to list packages rc={rc} : {err}")
-        return json.loads(out)
+        return out.splitlines()
 
     def get_package_details(self, package):
+        if isinstance(package, str):
+            match = self._NVR.match(package)
+            if match:
+                return match.groupdict()
+            # no release, for example base-files-1683~e94d4f2022 from apk-tools 3
+            name, sep, version = package.rpartition('-')
+            if not sep:
+                return {'name': package, 'version': '', 'release': ''}
+            return {'name': name, 'version': version, 'release': ''}
+
         version, release = package.get('version', '').rsplit("-", 1)
         return {'name': package.get('name', ''), 'version': version, 'release': release}
 
