@@ -239,6 +239,34 @@ argument_spec_modifiers = {
     'required_by': Schema({str: Any(list_string_types, tuple_string_types, str)}),
 }
 
+restriction_schema = Schema(
+    Any(
+        {
+            Required('description'): doc_string,
+            Required('exclusive'): Any(list_string_types, str),
+        },
+        {
+            Required('description'): doc_string,
+            Required('together'): Any(list_string_types, str),
+        },
+        {
+            Required('description'): doc_string,
+            Required('one_of'): Any(list_string_types, str),
+        },
+        {
+            Required('description'): doc_string,
+            Required('required'): Any(list_string_types, str),
+            Required('if'): str,
+            Required('equals'): object,
+        },
+        {
+            Required('description'): doc_string,
+            Required('required'): str,
+            Required('by'): Any(list_string_types, str),
+        },
+    )
+)
+
 
 def no_required_with_default(v):
     if v.get('default') and v.get('required'):
@@ -849,6 +877,7 @@ def doc_schema(module_name, for_collection=False, deprecated_module=False, plugi
         'notes': Any(None, [doc_string]),
         'seealso': Any(None, seealso_schema),
         'requirements': [doc_string],
+        'restrictions': Any(None, [restriction_schema]),
         'todo': Any(None, doc_string_or_strings),
         'options': Any(None, *list_dict_option_schema(for_collection, plugin_type)),
         'extends_documentation_fragment': Any(list_string_types, str),

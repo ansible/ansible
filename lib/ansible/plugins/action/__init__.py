@@ -24,15 +24,18 @@ from ansible.errors import AnsibleError, AnsibleConnectionFailure, AnsibleAction
 from ansible.executor.module_common import modify_module, _BuiltModule
 from ansible.executor.interpreter_discovery import discover_interpreter, InterpreterDiscoveryRequiredError
 from ansible.module_utils._internal import _traceback
-from ansible.module_utils.common.arg_spec import ArgumentSpecValidator
+from ansible.module_utils.common.arg_spec import ArgumentSpecValidator, ValidationResult
+from ansible.module_utils.common.parameters import _list_no_log_values
 from ansible.module_utils.errors import UnsupportedError
 from ansible.module_utils.json_utils import _filter_non_json_lines
 from ansible.module_utils.common.json import Direction, get_module_encoder, get_module_decoder
 from ansible.module_utils.common.text.converters import to_native, to_text
+from ansible.module_utils.parsing.docs_to_spec import get_options_from_doc, get_restrictions_from_doc, validate_spec
+from ansible.module_utils.secrets import register_secrets
 from ansible.release import __version__
 from ansible.utils.collection_loader import resource_from_fqcr
 from ansible.utils.display import Display
-from ansible.utils.plugin_docs import get_versioned_doclink
+from ansible.utils.plugin_docs import get_docstring, get_versioned_doclink
 from ansible import _internal
 from ansible._internal._templating import _engine
 from ansible._internal import _task
@@ -111,24 +114,39 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
         self._display = display
 
         self._found: dict[str, PluginLoadContext] = {}
+        self._resolved_module_names: dict[str, str] = {}
+        self._argspec_cache: dict[str, tuple[dict, dict] | None] = {}
 
-    def _ensure_invocation(self, result):
+    def _ensure_invocation(self, result, task_vars=None):
+        if not C.config.get_config_value('INJECT_INVOCATION', variables=task_vars or {}, templar=self._templar):
+            result.pop('invocation', None)
+            return result
 
-        need_invocation = bool(display.verbosity or C.DEFAULT_DEBUG)
-        if need_invocation and 'invocation' not in result:
-            result['invocation'] = {}
+        # an invocation provided by the module/action already has no_log applied, do not clobber it
+        if result.get('invocation') is not None:
+            return result
 
-        if isinstance(result.get('invocation'), dict):
-            # we have invocation dict, otherwise it would be censored string already
-            # action plugins/modules might have popuilated
-            if self._task.no_log:
-                result['invocation'] = "CENSORED: no_log is set for this task"
-            else:
-                result["invocation"]['module_args'] = self._task.args.copy()
+        if self._task.no_log:
+            result['invocation'] = "CENSORED: no_log is set for this task"
+            return result
 
-                # TODO: get no_log list from controller side argspec, example for copy
-                if result['invocation']['module_args'].get('content') is not None:
-                    result['invocation']['module_args']['content'] = 'CENSORED: no_log is set for this parameter'
+        module_args = self._task.args.copy()
+
+        # best effort masking of documented no_log parameters
+        try:
+            spec_info = self._get_argspec_from_docs(self._task.resolved_action or self._task.action)
+        except (AnsibleError, TypeError, ValueError):
+            # docs are unavailable or malformed, still log invocation but without masking
+            spec_info = None
+
+        if spec_info:
+            argspec, _restrictions = spec_info
+            no_log_values = _list_no_log_values(argspec, module_args)
+
+            if no_log_values:
+                register_secrets(to_text(value) for value in no_log_values)
+
+        result['invocation'] = {'module_args': module_args}
 
         return result
 
@@ -174,7 +192,7 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
         if self._connection._shell.tmpdir is None and self._early_needs_tmp_path():
             self._make_tmp_path()
 
-        return self._ensure_invocation(result)
+        return self._ensure_invocation(result, task_vars=task_vars)
 
     def validate_argument_spec(self, argument_spec=None,
                                mutually_exclusive=None,
@@ -335,64 +353,23 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
             return True
         return False
 
-    def _get_module(self, module_name: str, module_args: dict | None = None) -> PluginLoadContext:
-
-        if module_name not in self._found:
-            split_module_name = module_name.split('.')
-            collection_name = '.'.join(split_module_name[0:2]) if len(split_module_name) > 2 else ''
-            leaf_module_name = resource_from_fqcr(module_name)
-
-            # Search module path(s) for named module.
-            for mod_type in self._connection.module_implementation_preferences:
-                # Check to determine if PowerShell modules are supported, and apply
-                # some fixes (hacks) to module name + args.
-                if mod_type == '.ps1':
-                    # FIXME: This should be temporary and moved to an exec subsystem plugin where we can define the mapping
-                    # for each subsystem.
-                    win_collection = 'ansible.windows'
-                    rewrite_collection_names = ['ansible.builtin', 'ansible.legacy', '']
-                    # async_status, win_stat, win_file, win_copy, and win_ping are not just like their
-                    # python counterparts but they are compatible enough for our
-                    # internal usage
-                    # NB: we only rewrite the module if it's not being called by the user (eg, an action calling something else)
-                    # and if it's unqualified or FQ to a builtin
-                    if leaf_module_name in ('stat', 'file', 'copy', 'ping') and \
-                            collection_name in rewrite_collection_names and self._task.action != module_name:
-                        module_name = '%s.win_%s' % (win_collection, leaf_module_name)
-                    elif leaf_module_name == 'async_status' and collection_name in rewrite_collection_names:
-                        module_name = '%s.%s' % (win_collection, leaf_module_name)
-
-                result = self._shared_loader_obj.module_loader.find_plugin_with_context(module_name, mod_type, collection_list=self._task.collections)
-                if result.resolved:
-                    self._found[module_name] = result
-                    break
-                else:
-                    if result.redirect_list and len(result.redirect_list) > 1:
-                        # take the last one in the redirect list, we may have successfully jumped through N other redirects
-                        target_module_name = result.redirect_list[-1]
-                        raise AnsibleError("The module {0} was redirected to {1}, which could not be loaded.".format(module_name, target_module_name))
-
-            else:  # This is a for-else: http://bit.ly/1ElPkyg
-                raise AnsibleError("The module %s was not found in configured module paths" % (module_name))
-
-        return self._found[module_name]
-
-    def _configure_module(self, module_name, module_args, task_vars) -> tuple[_BuiltModule, str]:
+    def _get_module(self, module_name: str) -> PluginLoadContext:
         """
-        Handles the loading and templating of the module code through the
-        modify_module() function.
+        Find the module implementation for the requested name, honoring the
+        connection's implementation preferences (the result is cached).
         """
-        if self._task.delegate_to:
-            use_vars = task_vars.get('ansible_delegated_vars')[self._task.delegate_to]
-        else:
-            use_vars = task_vars
 
-        # get module path and unquote args if needed
-        result = self._get_module(module_name, module_args)
-        module_path = result.plugin_resolved_path
+        if module_name in self._found:
+            return self._found[module_name]
+
+        split_module_name = module_name.split('.')
+        collection_name = '.'.join(split_module_name[0:2]) if len(split_module_name) > 2 else ''
+        leaf_module_name = resource_from_fqcr(module_name)
 
         # Search module path(s) for named module.
         for mod_type in self._connection.module_implementation_preferences:
+            effective_module_name = module_name
+
             # Check to determine if PowerShell modules are supported, and apply
             # some fixes (hacks) to module name + args.
             if mod_type == '.ps1':
@@ -407,24 +384,43 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
                 # and if it's unqualified or FQ to a builtin
                 if leaf_module_name in ('stat', 'file', 'copy', 'ping') and \
                         collection_name in rewrite_collection_names and self._task.action != module_name:
-                    module_name = '%s.win_%s' % (win_collection, leaf_module_name)
+                    effective_module_name = '%s.win_%s' % (win_collection, leaf_module_name)
                 elif leaf_module_name == 'async_status' and collection_name in rewrite_collection_names:
-                    module_name = '%s.%s' % (win_collection, leaf_module_name)
+                    effective_module_name = '%s.%s' % (win_collection, leaf_module_name)
 
-            result = self._shared_loader_obj.module_loader.find_plugin_with_context(module_name, mod_type, collection_list=self._task.collections)
+            result = self._shared_loader_obj.module_loader.find_plugin_with_context(effective_module_name, mod_type, collection_list=self._task.collections)
 
-            if not result.resolved:
-                if result.redirect_list and len(result.redirect_list) > 1:
-                    # take the last one in the redirect list, we may have successfully jumped through N other redirects
-                    target_module_name = result.redirect_list[-1]
+            if result.resolved:
+                if result.plugin_resolved_path:
+                    self._found[module_name] = result
+                    self._resolved_module_names[module_name] = effective_module_name
+                    break
 
-                    raise AnsibleError("The module {0} was redirected to {1}, which could not be loaded.".format(module_name, target_module_name))
+                continue
 
-            module_path = result.plugin_resolved_path
-            if module_path:
-                break
+            if result.redirect_list and len(result.redirect_list) > 1:
+                # take the last one in the redirect list, we may have successfully jumped through N other redirects
+                target_module_name = result.redirect_list[-1]
+                raise AnsibleError("The module {0} was redirected to {1}, which could not be loaded.".format(module_name, target_module_name))
+
         else:  # This is a for-else: http://bit.ly/1ElPkyg
             raise AnsibleError("The module %s was not found in configured module paths" % (module_name))
+
+        return self._found[module_name]
+
+    def _configure_module(self, module_name, module_args, task_vars) -> tuple[_BuiltModule, str]:
+        """
+        Handles the loading and templating of the module code through the
+        modify_module() function.
+        """
+        if self._task.delegate_to:
+            use_vars = task_vars.get('ansible_delegated_vars')[self._task.delegate_to]
+        else:
+            use_vars = task_vars
+
+        # resolve the module implementation and use the platform-specific name for it
+        module_path = self._get_module(module_name).plugin_resolved_path
+        module_name = self._resolved_module_names.get(module_name, module_name)
 
         # TODO: move this tweak down to the modules, (platform: windows attribute?), not extensible here
         # Remove extra quotes surrounding path parameters before sending to module.
@@ -481,14 +477,50 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
 
         return module_bits, module_path
 
-    def _get_argspec_from_docs(self, module_name):
-        resolved = self._get_module(module_name)
-        argspec = '' + resolved  # TODO: actuall call build function
-        return argspec
+    def _get_argspec_from_docs(self, module_name: str) -> tuple[dict, dict] | None:
+        """
+        Build an argspec and its restrictions from the documentation of a module.
+        Returns ``None`` when the module has no documentation.
+        """
 
-    def _validate_args(self, module_name, module_args):
-        argspec = self._get_argspec_from_docs(module_name)
-        # TODO: validate(argpsec, module_args)
+        if module_name in self._argspec_cache:
+            return self._argspec_cache[module_name]
+
+        resolved = self._get_module(module_name)
+
+        if not resolved.plugin_resolved_path:
+            self._argspec_cache[module_name] = None
+            return None
+
+        doc = get_docstring(
+            resolved.plugin_resolved_path,
+            self._shared_loader_obj.fragment_loader,
+            ignore_errors=True,
+            plugin_type='module',
+        ).get('doc') or {}
+
+        argspec = get_options_from_doc(doc.get('options') or {})
+        restrictions = get_restrictions_from_doc(doc.get('restrictions') or [])
+
+        result = (argspec, restrictions)
+        self._argspec_cache[module_name] = result
+
+        return result
+
+    def _validate_args(self, module_name: str, module_args: dict) -> ValidationResult | None:
+        """
+        Validate task arguments against the argspec built from the module documentation.
+        Returns ``None`` when no argspec could be built.
+        """
+
+        spec_info = self._get_argspec_from_docs(module_name)
+
+        if spec_info is None:
+            return None
+
+        argspec, restrictions = spec_info
+
+        return validate_spec(argspec, restrictions, module_args)
 
     def _compute_environment_string(self, raw_environment_out=None) -> str:
         """
