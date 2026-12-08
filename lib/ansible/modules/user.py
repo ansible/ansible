@@ -1177,8 +1177,6 @@ class User(object):
             try:
                 shadow_info = getspnam(to_bytes(self.name))
             except ValueError:
-                # The current values are unknown (for example, the shadow database is not readable by this user),
-                # so run the command anyway and let it apply the requested values or report why it cannot.
                 pass
             else:
                 min_needs_change &= self.password_expire_min != shadow_info.sp_min
