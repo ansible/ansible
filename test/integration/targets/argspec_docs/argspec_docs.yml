@@ -1,0 +1,105 @@
+- hosts: testhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: build and validate an argspec from module documentation
+      argspec_docs:
+        alpha: alpha-value
+        state: absent
+      register: valid
+
+    - name: verify the generated argspec and successful validation
+      assert:
+        that:
+          - valid.validation_errors == []
+          - valid.validated_parameters.alpha == 'alpha-value'
+          - valid.validated_parameters.state == 'absent'
+          - valid.argspec.password.no_log is sameas true
+          - valid.argspec.state.choices == ['present', 'absent']
+          - valid.argspec.state.default == 'present'
+          - valid.argspec.settings.type == 'dict'
+          - valid.argspec.settings.apply_defaults is sameas true
+          - valid.argspec.settings.options.flag.type == 'bool'
+          - valid.argspec.settings.options.label.default == 'default-label'
+          - valid.restrictions.mutually_exclusive == [['alpha', 'beta']]
+          - valid.restrictions.required_together == [['gamma', 'delta']]
+          - valid.restrictions.required_one_of == [['alpha', 'gamma']]
+          - valid.restrictions.required_if == [['state', 'present', ['password']]]
+          - "valid.restrictions.required_by == {'trigger': ['needs']}"
+
+    - name: mutually exclusive parameters are rejected by controller-side validation
+      argspec_docs:
+        alpha: alpha-value
+        beta: beta-value
+        state: absent
+      register: mutually_exclusive
+
+    - name: verify the mutually exclusive error
+      assert:
+        that:
+          - mutually_exclusive.validation_errors | length > 0
+          - mutually_exclusive.validation_errors | select('search', 'mutually exclusive') | list | length > 0
+
+    - name: parameters required together are enforced
+      argspec_docs:
+        gamma: gamma-value
+        state: absent
+      register: required_together
+
+    - name: verify the required together error
+      assert:
+        that:
+          - required_together.validation_errors | length > 0
+          - required_together.validation_errors | select('search', 'required together') | list | length > 0
+
+    - name: at least one of the required one_of parameters is enforced
+      argspec_docs:
+        state: absent
+      register: required_one_of
+
+    - name: verify the required one_of error
+      assert:
+        that:
+          - required_one_of.validation_errors | length > 0
+          - required_one_of.validation_errors | select('search', 'one of the following is required') | list | length > 0
+
+    - name: required_if parameters are enforced
+      argspec_docs:
+        alpha: alpha-value
+        state: present
+      register: required_if
+
+    - name: verify the required_if error
+      assert:
+        that:
+          - required_if.validation_errors | length > 0
+          - required_if.validation_errors | select('search', 'password') | list | length > 0
+
+    - name: required_by parameters are enforced
+      argspec_docs:
+        alpha: alpha-value
+        state: absent
+        trigger: trigger-value
+      register: required_by
+
+    - name: verify the required_by error
+      assert:
+        that:
+          - required_by.validation_errors | length > 0
+          - required_by.validation_errors | select('search', 'required by') | list | length > 0
+
+    - name: suboptions with defaults enable apply_defaults
+      argspec_docs:
+        alpha: alpha-value
+        state: absent
+        settings:
+          flag: true
+      register: suboptions
+
+    - name: verify the generated suboption argspec
+      assert:
+        that:
+          - suboptions.validation_errors == []
+          - suboptions.argspec.settings.options.flag.type == 'bool'
+          - suboptions.argspec.settings.options.label.default == 'default-label'
+          - suboptions.argspec.settings.apply_defaults is sameas true
