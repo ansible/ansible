@@ -1,0 +1,2 @@
+bugfixes:
+  - package_facts - fall back to ``apk info -v`` when ``apk query`` is not available, so the ``apk`` provider works again on apk-tools 2 (Alpine 3.22 and older) (https://github.com/ansible/ansible/issues/88038).
