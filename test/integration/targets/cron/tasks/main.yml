@@ -127,13 +127,13 @@
   - assert:
       that: add_env_cron_file_no_user is changed
 
-  - name: Ensure cron_file contains env var
-    replace:
-      path: /etc/cron.d/cron_env_no_user
-      regexp: "FOO"
-      replace: "BAR"
-    register: find_env_chars
-    failed_when: (find_env_chars is not changed) or (find_env_chars is failed)
+  - name: Read cron_file with env var
+    slurp:
+      src: /etc/cron.d/cron_env_no_user
+    register: cron_env_no_user_file
+
+  - assert:
+      that: "'FOO=\"bar\"' in (cron_env_no_user_file.content | b64decode)"
 
   - name: Remove env cron file
     file:
