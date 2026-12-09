@@ -113,6 +113,33 @@
 - assert:
     that: remove_cron_file is not changed
 
+- name: Add env var to cron_file without specifying a user (#83682)
+  when: ansible_distribution != 'Alpine'
+  block:
+  - name: Add env var to cron file without user
+    cron:
+      cron_file: cron_env_no_user
+      env: yes
+      name: FOO
+      value: bar
+    register: add_env_cron_file_no_user
+
+  - assert:
+      that: add_env_cron_file_no_user is changed
+
+  - name: Ensure cron_file contains env var
+    replace:
+      path: /etc/cron.d/cron_env_no_user
+      regexp: "FOO"
+      replace: "BAR"
+    register: find_env_chars
+    failed_when: (find_env_chars is not changed) or (find_env_chars is failed)
+
+  - name: Remove env cron file
+    file:
+      path: /etc/cron.d/cron_env_no_user
+      state: absent
+
 - name: Non regression test - cron file should not be empty after adding var (#71207)
   when: ansible_distribution != 'Alpine'
   block:
