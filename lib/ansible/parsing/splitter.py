@@ -24,7 +24,7 @@ from ansible.errors import AnsibleParserError
 from ansible.module_utils.common.text.converters import to_text
 from ansible.module_utils._internal._datatag import AnsibleTagHelper
 from ansible._internal._datatag._tags import Origin, TrustedAsTemplate
-from ansible.parsing.quoting import unquote
+from ansible.parsing.quoting import is_quoted, unquote
 
 
 # Decode escapes adapted from rspeer's answer here:
@@ -90,7 +90,13 @@ def parse_kv(args, check_raw=False):
                 if check_raw and k not in ('creates', 'removes', 'chdir', 'executable', 'warn', 'stdin', 'stdin_add_newline', 'strip_empty_ends'):
                     raw_params.append(orig_x)
                 else:
-                    options[k.strip()] = unquote(v.strip())
+                    # quoting is decided on the raw value: decoding turns an escaped backslash
+                    # before the closing quote into a lone one that would look like an escaped quote
+                    raw_head, _, raw_v = orig_x.partition('=')
+                    if '\\' not in raw_head and is_quoted(raw_v.strip()):
+                        options[k.strip()] = v.strip()[1:-1]
+                    else:
+                        options[k.strip()] = unquote(v.strip())
             else:
                 raw_params.append(orig_x)
 
@@ -113,18 +119,19 @@ def _get_quote_state(token, quote_char):
     the goal of this block is to determine if the quoted string
     is unterminated in which case it needs to be put back together
     """
-    # the char before the current one, used to see if
-    # the current character is escaped
-    prev_char = None
-    for idx, cur_char in enumerate(token):
-        if idx > 0:
-            prev_char = token[idx - 1]
-        if cur_char in '"\'' and prev_char != '\\':
+    # a quote is escaped only when preceded by an odd number of backslashes
+    backslashes = 0
+    for cur_char in token:
+        if cur_char == '\\':
+            backslashes += 1
+            continue
+        if cur_char in '"\'' and backslashes % 2 == 0:
             if quote_char:
                 if cur_char == quote_char:
                     quote_char = None
             else:
                 quote_char = cur_char
+        backslashes = 0
     return quote_char
 
 
