@@ -18,6 +18,7 @@ import typing as t
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from pathlib import Path
 
 from ansible import constants as C
 from ansible.errors import AnsibleError, AnsibleConnectionFailure, AnsibleActionSkip, AnsibleActionFail, AnsibleAuthenticationFailure
@@ -25,7 +26,7 @@ from ansible.executor.module_common import modify_module, _BuiltModule
 from ansible.executor.interpreter_discovery import discover_interpreter, InterpreterDiscoveryRequiredError
 from ansible.module_utils._internal import _traceback
 from ansible.module_utils.common.arg_spec import ArgumentSpecValidator, ValidationResult
-from ansible.module_utils.common.parameters import _list_no_log_values
+from ansible.module_utils.common.parameters import _handle_aliases, _list_no_log_values
 from ansible.module_utils.errors import UnsupportedError
 from ansible.module_utils.json_utils import _filter_non_json_lines
 from ansible.module_utils.common.json import Direction, get_module_encoder, get_module_decoder
@@ -35,7 +36,7 @@ from ansible.module_utils.secrets import register_secrets
 from ansible.release import __version__
 from ansible.utils.collection_loader import resource_from_fqcr
 from ansible.utils.display import Display
-from ansible.utils.plugin_docs import get_docstring, get_versioned_doclink
+from ansible.utils.plugin_docs import _find_adjacent, get_docstring, get_versioned_doclink
 from ansible import _internal
 from ansible._internal._templating import _engine
 from ansible._internal import _task
@@ -123,6 +124,15 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
         Action plugins that want invocation output should call this before returning their result.
         """
 
+        module_name = self._task.resolved_action or self._task.action
+
+        # best effort masking of documented no_log parameters, the values are registered
+        # as secrets even when invocation injection is disabled so they never reach output
+        no_log_values = self._get_no_log_values(module_name)
+
+        if no_log_values:
+            register_secrets(to_text(value) for value in no_log_values)
+
         if not C.config.get_config_value('INJECT_INVOCATION', variables=task_vars or {}, templar=self._templar):
             result.pop('invocation', None)
             return result
@@ -135,33 +145,51 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
             result['invocation'] = "CENSORED: no_log is set for this task"
             return result
 
-        module_name = self._task.resolved_action or self._task.action
+        if no_log_values is None:
+            # no module implementation to describe
+            return result
+
+        result['invocation'] = {'module_args': self._task.args.copy()}
+
+        return result
+
+    def _get_no_log_values(self, module_name: str) -> set[str] | None:
+        """
+        Best effort collection of the current task's values for the documented ``no_log``
+        options of a module.
+
+        Returns ``None`` when there is no module implementation to describe, otherwise the
+        (possibly empty) set of values that should be hidden from output.
+        """
 
         try:
-            # only inject when there is a module implementation to describe
+            # only collect when there is a module implementation to describe
             self._get_module(module_name)
-        except AnsibleError:
-            return result
+        except Exception:
+            return None
+
+        try:
+            spec_info = self._get_argspec_from_docs(module_name)
+        except Exception:
+            # docs are unavailable or malformed, no masking is possible
+            return set()
+
+        if not spec_info:
+            return set()
+
+        argspec, _restrictions = spec_info
 
         module_args = self._task.args.copy()
 
-        # best effort masking of documented no_log parameters
         try:
-            spec_info = self._get_argspec_from_docs(module_name)
-        except (AnsibleError, TypeError, ValueError):
-            # docs are unavailable or malformed, still log invocation but without masking
-            spec_info = None
+            # resolve aliases to their canonical option names, so values passed
+            # via an alias are collected as well
+            _handle_aliases(argspec, module_args)
 
-        if spec_info:
-            argspec, _restrictions = spec_info
-            no_log_values = _list_no_log_values(argspec, module_args)
-
-            if no_log_values:
-                register_secrets(to_text(value) for value in no_log_values)
-
-        result['invocation'] = {'module_args': module_args}
-
-        return result
+            return _list_no_log_values(argspec, module_args)
+        except Exception:
+            # best effort, do not fail the task over masking
+            return set()
 
     @abstractmethod
     def run(self, tmp: str | None = None, task_vars: dict[str, t.Any] | None = None) -> dict[str, t.Any]:
@@ -435,15 +463,6 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
         module_path = self._get_module(module_name).plugin_resolved_path
         module_name = self._resolved_module_names.get(module_name, module_name)
 
-        # TODO: move this tweak down to the modules, (platform: windows attribute?), not extensible here
-        # Remove extra quotes surrounding path parameters before sending to module.
-        if resource_from_fqcr(module_name) in ['win_stat', 'win_file', 'win_copy', 'slurp'] and \
-                module_args and \
-                hasattr(self._connection._shell, '_unquote'):
-            for key in ('src', 'dest', 'path'):
-                if key in module_args:
-                    module_args[key] = self._connection._shell._unquote(module_args[key])
-
         # insert shared code and arguments into the module
         final_environment: dict[str, t.Any] = {}
         self._compute_environment_string(final_environment)
@@ -505,12 +524,34 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
             self._argspec_cache[module_name] = None
             return None
 
-        doc = get_docstring(
-            resolved.plugin_resolved_path,
-            self._shared_loader_obj.fragment_loader,
-            ignore_errors=True,
-            plugin_type='module',
-        )[0] or {}
+        docfile = Path(resolved.plugin_resolved_path)
+
+        if docfile.suffix not in C.DOC_EXTENSIONS:
+            # implementations that cannot hold their own documentation, e.g. PowerShell
+            # modules, keep it in an adjacent file
+            adjacent = _find_adjacent(docfile, self._resolved_module_names.get(module_name, module_name), C.DOC_EXTENSIONS)
+
+            if not adjacent:
+                self._argspec_cache[module_name] = None
+                return None
+
+            docfile = Path(adjacent[0])
+
+        try:
+            doc = get_docstring(
+                to_native(docfile),
+                self._shared_loader_obj.fragment_loader,
+                ignore_errors=True,
+                plugin_type='module',
+            )[0]
+        except Exception:
+            # documentation cannot be read or parsed
+            doc = None
+
+        if not doc:
+            # module without documentation, no argspec
+            self._argspec_cache[module_name] = None
+            return None
 
         argspec = get_options_from_doc(doc.get('options') or {})
         restrictions = get_restrictions_from_doc(doc.get('restrictions') or [])

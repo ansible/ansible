@@ -57,11 +57,23 @@ Example of DOCUMENTATION with restrictions::
         - description: b and c are required if x is set
           required: x
           by: [b, c]
+
+Notes on behavior and limitations::
+
+    The ``apply_defaults`` behavior for suboptions is inferred from the documentation:
+    when any suboption documents a ``default`` or a ``fallback``, ``apply_defaults``
+    is enabled on the parent option so that validation fills in the documented
+    defaults. Since modules decide this in their own argument spec, the inferred
+    behavior might diverge from the module's own validation.
+
+    The ``any of`` variant of ``required_if`` (where any one of several parameters
+    is sufficient) is not currently expressible with restrictions.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from ansible.module_utils.common.arg_spec import ArgumentSpecValidator
-from ansible.module_utils.common._collections_compat import Sequence
 
 
 ARGS_DOCS_KEYS = ("aliases", "choices", "default", "elements", "fallback", "no_log", "required", "type")
@@ -118,22 +130,25 @@ def restriction_to_spec(r):
 
         if 'if' in r:
             if 'equals' not in r:
-                raise TypeError("restriction with 'if' must also provide 'equals'")
+                raise TypeError("restriction with 'if' must also provide 'equals': %r" % (r,))
 
             return 'required_if', [r['if'], r['equals'], _to_list(r['required'], 'required')]
 
-        raise TypeError("restriction with 'required' must also provide 'if' or 'by'")
+        raise TypeError("restriction with 'required' must also provide 'if' or 'by': %r" % (r,))
 
     for doc_key, spec_key in RESTRICTION_KEYS.items():
         if doc_key in r:
             rest = _to_list(r[doc_key], doc_key)
 
             if len(rest) < 2:
-                raise TypeError("restriction '%s' must have multiple elements" % doc_key)
+                raise TypeError("restriction '%s' must have multiple elements: %r" % (doc_key, r))
 
             return spec_key, rest
 
-    raise TypeError('unknown restriction!')
+    raise TypeError(
+        "unknown restriction, expected one of %s or a 'required' combination: %r" %
+        (', '.join("'%s'" % k for k in RESTRICTION_KEYS), r)
+    )
 
 
 def add_options_from_doc(argspec, options, deprecate=None):
@@ -172,8 +187,3 @@ def validate_spec(spec, restrictions, task_args):
     """ Validate task arguments against the given argspec and restrictions """
     validator = ArgumentSpecValidator(spec, **restrictions)
     return validator.validate(task_args)
-
-
-def validate_spec_from_plugin(plugin):
-    """ Validate arguments for a plugin object using its documentation """
-    raise NotImplementedError('validate_spec_from_plugin is not implemented yet')

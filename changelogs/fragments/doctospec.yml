@@ -2,3 +2,6 @@ minor_changes:
   - Expanded module documentation to allow specifying parameter relations such as ``required_if``, ``mutually_exclusive``, ``required_together`` and ``required_by`` through a new ``restrictions`` section.
   - Added ``ansible.module_utils.parsing.docs_to_spec`` which builds an argument spec and its restrictions from module documentation.
   - Action plugins can now build a module argument spec from its documentation and validate task arguments on the controller using ``ActionBase._validate_args``.
+  - Action plugins can now use ``ActionBase._ensure_invocation`` to add the ``invocation`` information to their results, honoring the ``INJECT_INVOCATION`` configuration and hiding documented ``no_log`` parameter values from output.
+  - ActionBase.run now initializes the returned result with ``changed`` and ``failed`` set to ``False``.
+  - The copy action plugin now uses the shared invocation handling, its ``invocation`` no longer contains a copy of the module arguments at the top level in addition to ``module_args``.

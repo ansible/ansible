@@ -34,6 +34,7 @@ from ansible import constants as C
 from ansible.errors import AnsibleError, AnsibleAuthenticationFailure
 from ansible.module_utils.common.text.converters import to_bytes
 from ansible._internal._datatag._tags import TrustedAsTemplate
+from ansible.module_utils.parsing.docs_to_spec import get_options_from_doc
 from ansible.playbook.play_context import PlayContext
 from ansible.plugins.action import ActionBase
 from ansible.plugins.shell import _ShellCommand
@@ -148,6 +149,64 @@ class TestActionBase(unittest.TestCase):
         self.assertEqual(restrictions['mutually_exclusive'], [['alpha', 'beta']])
         self.assertEqual(restrictions['required_if'], [['state', 'present', ['alpha']]])
 
+    def test_get_argspec_from_docs_no_documentation(self):
+        # a module without usable documentation has no argspec, not an empty one
+        mock_task = MagicMock()
+        action_base = DerivedActionBase(mock_task, MagicMock(), PlayContext(), None, None, None)
+
+        resolved = MagicMock()
+        resolved.plugin_resolved_path = '/fake/path/to/argspec_docs.py'
+
+        with (
+            patch.object(action_base, '_get_module', return_value=resolved),
+            patch('ansible.plugins.action.get_docstring', return_value=(None, None, None, None)) as mock_get_docstring,
+        ):
+            self.assertIsNone(action_base._get_argspec_from_docs('argspec_docs'))
+
+            # the missing documentation is cached as well
+            self.assertIsNone(action_base._get_argspec_from_docs('argspec_docs'))
+
+        self.assertEqual(mock_get_docstring.call_count, 1)
+
+    def test_get_argspec_from_docs_adjacent(self):
+        # implementations like PowerShell modules keep their documentation in an adjacent file
+        mock_task = MagicMock()
+        action_base = DerivedActionBase(mock_task, MagicMock(), PlayContext(), None, None, None)
+
+        resolved = MagicMock()
+        resolved.plugin_resolved_path = '/fake/path/to/argspec_docs.ps1'
+
+        doc = {'options': {'alpha': {'type': 'str'}}}
+
+        with (
+            patch.object(action_base, '_get_module', return_value=resolved),
+            patch('ansible.plugins.action._find_adjacent', return_value=['/fake/path/to/argspec_docs.py']) as mock_find_adjacent,
+            patch('ansible.plugins.action.get_docstring', return_value=(doc, None, None, None)) as mock_get_docstring,
+        ):
+            argspec, restrictions = action_base._get_argspec_from_docs('argspec_docs')
+
+        mock_find_adjacent.assert_called_once()
+        self.assertEqual(mock_get_docstring.call_args.args[0], '/fake/path/to/argspec_docs.py')
+        self.assertEqual(argspec, {'alpha': {'type': 'str'}})
+        self.assertEqual(restrictions, {})
+
+    def test_get_argspec_from_docs_no_adjacent(self):
+        # no adjacent documentation file means no argspec
+        mock_task = MagicMock()
+        action_base = DerivedActionBase(mock_task, MagicMock(), PlayContext(), None, None, None)
+
+        resolved = MagicMock()
+        resolved.plugin_resolved_path = '/fake/path/to/argspec_docs.ps1'
+
+        with (
+            patch.object(action_base, '_get_module', return_value=resolved),
+            patch('ansible.plugins.action._find_adjacent', return_value=[]),
+            patch('ansible.plugins.action.get_docstring') as mock_get_docstring,
+        ):
+            self.assertIsNone(action_base._get_argspec_from_docs('argspec_docs'))
+
+        mock_get_docstring.assert_not_called()
+
     def test_ensure_invocation_disabled(self):
         mock_task = MagicMock()
         mock_task.no_log = False
@@ -216,6 +275,50 @@ class TestActionBase(unittest.TestCase):
             result = action_base._ensure_invocation({})
 
         self.assertNotIn('invocation', result)
+
+    def test_ensure_invocation_disabled_still_masks(self):
+        # documented no_log values are hidden from output even when injection is disabled
+        mock_task = MagicMock()
+        mock_task.no_log = False
+        mock_task.args = dict(secret='hushhush')
+
+        action_base = DerivedActionBase(mock_task, MagicMock(), PlayContext(), None, None, None)
+
+        argspec = get_options_from_doc({'secret': {'type': 'str', 'no_log': True}})
+
+        with (
+            patch.object(C.config, 'get_config_value', return_value=False),
+            patch.object(action_base, '_get_module', return_value=MagicMock()),
+            patch.object(action_base, '_get_argspec_from_docs', return_value=(argspec, {})),
+            patch('ansible.plugins.action.register_secrets') as mock_register,
+        ):
+            result = action_base._ensure_invocation({'invocation': {'module_args': dict(secret='hushhush')}})
+
+        self.assertNotIn('invocation', result)
+        mock_register.assert_called_once()
+        self.assertEqual(list(mock_register.call_args.args[0]), ['hushhush'])
+
+    def test_ensure_invocation_no_log_alias(self):
+        # a no_log option passed via its alias is hidden from output as well
+        mock_task = MagicMock()
+        mock_task.no_log = False
+        mock_task.args = dict(hush='hushhush')
+
+        action_base = DerivedActionBase(mock_task, MagicMock(), PlayContext(), None, None, None)
+
+        argspec = get_options_from_doc({'secret': {'type': 'str', 'no_log': True, 'aliases': ['hush']}})
+
+        with (
+            patch.object(C.config, 'get_config_value', return_value=True),
+            patch.object(action_base, '_get_module', return_value=MagicMock()),
+            patch.object(action_base, '_get_argspec_from_docs', return_value=(argspec, {})),
+            patch('ansible.plugins.action.register_secrets') as mock_register,
+        ):
+            result = action_base._ensure_invocation({})
+
+        self.assertEqual(result['invocation'], {'module_args': dict(hush='hushhush')})
+        mock_register.assert_called_once()
+        self.assertEqual(list(mock_register.call_args.args[0]), ['hushhush'])
 
     @pytest.mark.usefixtures('collection_loader')
     def test_action_base__configure_module(self):
