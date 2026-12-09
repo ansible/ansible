@@ -39,6 +39,7 @@ options:
     - For advanced formatting or if O(content) contains a variable, use the
       M(ansible.builtin.template) module.
     type: str
+    no_log: true
     version_added: '1.1'
   dest:
     description:
