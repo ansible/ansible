@@ -22,6 +22,7 @@ options:
   connect_timeout:
     description:
     - Maximum number of seconds to wait for a connection to happen before closing and retrying.
+    - Set to V(0) to wait without a per-attempt timeout (still bounded by O(timeout) when non-zero).
     type: int
     default: 5
   delay:
@@ -37,6 +38,7 @@ options:
   timeout:
     description:
     - Maximum number of seconds to wait for.
+    - Set to V(0) to wait indefinitely.
     type: int
     default: 600
 extends_documentation_fragment:

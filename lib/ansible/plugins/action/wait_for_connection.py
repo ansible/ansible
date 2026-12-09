@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import math
 import time
-from datetime import datetime
 
 from ansible.module_utils.common.text.converters import to_text
 from ansible.plugins.action import ActionBase
@@ -43,21 +42,28 @@ class ActionModule(ActionBase):
     DEFAULT_TIMEOUT = 600
 
     def do_until_success_or_timeout(self, what, timeout, connect_timeout, what_desc, sleep=1):
-        max_end_time = time.monotonic() + timeout
+        max_end_time = None if timeout == 0 else time.monotonic() + timeout
         error = None
         while True:
-            time_left = max_end_time - time.monotonic()
-            if time_left <= 0:
+            if max_end_time is None:
+                time_left = None
+            else:
+                time_left = max_end_time - time.monotonic()
+                if time_left <= 0:
+                    break
+
+            if connect_timeout < 0:
                 break
 
             # Connection plugin timeouts are whole seconds, so give the attempt
             # the time left rounded up. It can then finish up to one second
-            # past the deadline.
-            attempt_timeout = min(connect_timeout, math.ceil(time_left))
-            if attempt_timeout < 1:
-                # SSH treats 0 as no timeout; a non-positive connect_timeout is
-                # not a usable budget either.
-                break
+            # past the deadline. A value of 0 means unlimited, matching SSH.
+            if time_left is None:
+                attempt_timeout = connect_timeout
+            elif connect_timeout == 0:
+                attempt_timeout = math.ceil(time_left)
+            else:
+                attempt_timeout = min(connect_timeout, math.ceil(time_left))
 
             try:
                 what(attempt_timeout)
@@ -66,13 +72,20 @@ class ActionModule(ActionBase):
                 return
             except Exception as e:
                 error = e  # PY3 compatibility to store exception for use outside of this block
-                time_left = max_end_time - time.monotonic()
-                if time_left <= 0:
-                    break
-                sleep_time = min(sleep, time_left)
-                if what_desc:
-                    display.debug("wait_for_connection: %s fail (expected), retrying in %.1f seconds..." % (what_desc, sleep_time))
-                time.sleep(sleep_time)
+                if max_end_time is None:
+                    sleep_time = sleep
+                else:
+                    time_left = max_end_time - time.monotonic()
+                    if time_left <= 0:
+                        break
+                    sleep_time = min(sleep, time_left)
+
+                if sleep_time > 0:
+                    if what_desc:
+                        display.debug("wait_for_connection: %s fail (expected), retrying in %.1f seconds..." % (what_desc, sleep_time))
+                    time.sleep(sleep_time)
+                elif what_desc:
+                    display.debug("wait_for_connection: %s fail (expected), retrying immediately..." % what_desc)
 
         if error is None:
             raise TimedOutException("timed out waiting for %s" % what_desc)
@@ -124,7 +137,7 @@ class ActionModule(ActionBase):
             if ping_result['ping'] != 'pong':
                 raise Exception('ping test failed')
 
-        start = datetime.now()
+        start = time.monotonic()
 
         if delay:
             time.sleep(delay)
@@ -150,8 +163,8 @@ class ActionModule(ActionBase):
             if original_reconnection_retries is not None:
                 self._connection.set_option('reconnection_retries', original_reconnection_retries)
 
-        elapsed = datetime.now() - start
-        result['elapsed'] = elapsed.seconds
+        elapsed = time.monotonic() - start
+        result['elapsed'] = int(elapsed)
 
         # remove a temporary path we created
         self._remove_tmp_path(self._connection._shell.tmpdir)

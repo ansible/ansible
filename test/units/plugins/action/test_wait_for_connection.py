@@ -17,11 +17,13 @@ class FakeClock:
 
     def __init__(self):
         self.now = 0.0
+        self.sleep_calls = []
 
     def monotonic(self):
         return self.now
 
     def sleep(self, seconds):
+        self.sleep_calls.append(seconds)
         self.now += seconds
 
 
@@ -116,14 +118,87 @@ def test_sleep_is_capped_to_remaining_time(action_plugin, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    'timeout, connect_timeout',
+    'connect_timeout, expected',
     [
-        (10, 0),
-        (0, 1),
+        (5, [5, 5, 5]),
+        (0, [0, 0, 0]),
     ],
 )
-def test_invalid_limits_make_no_attempt(action_plugin, monkeypatch, timeout, connect_timeout):
-    """A non-positive timeout or connect_timeout fails before any attempt."""
+def test_zero_timeout_waits_indefinitely(action_plugin, monkeypatch, connect_timeout, expected):
+    """A timeout of 0 means unlimited, matching SSH timeout conventions."""
+    clock = FakeClock()
+    monkeypatch.setattr(time, 'monotonic', clock.monotonic)
+    monkeypatch.setattr(time, 'sleep', clock.sleep)
+
+    attempts = []
+
+    def what(attempt_timeout):
+        attempts.append(attempt_timeout)
+        clock.now += attempt_timeout or 1
+        if len(attempts) < 3:
+            raise RuntimeError('not reachable yet')
+
+    action_plugin.do_until_success_or_timeout(
+        what, timeout=0, connect_timeout=connect_timeout, what_desc='test', sleep=1,
+    )
+
+    assert attempts == expected
+    assert clock.sleep_calls == [1, 1]
+
+
+def test_zero_connect_timeout_still_honors_overall_timeout(action_plugin, monkeypatch):
+    """connect_timeout=0 removes the per-attempt cap, while timeout still bounds the wait."""
+    clock = FakeClock()
+    monkeypatch.setattr(time, 'monotonic', clock.monotonic)
+    monkeypatch.setattr(time, 'sleep', clock.sleep)
+
+    attempts = []
+
+    def what(attempt_timeout):
+        attempts.append(attempt_timeout)
+        clock.now += attempt_timeout
+        raise RuntimeError('not reachable')
+
+    with pytest.raises(TimedOutException, match='not reachable'):
+        action_plugin.do_until_success_or_timeout(
+            what, timeout=3, connect_timeout=0, what_desc='test', sleep=1,
+        )
+
+    assert attempts == [3]
+    assert clock.now == 3
+
+
+@pytest.mark.parametrize('sleep', [0, -1])
+def test_non_positive_sleep_skips_sleeping(action_plugin, monkeypatch, sleep):
+    """Zero or negative sleep retries without calling time.sleep."""
+    clock = FakeClock()
+    monkeypatch.setattr(time, 'monotonic', clock.monotonic)
+    monkeypatch.setattr(time, 'sleep', clock.sleep)
+
+    attempts = []
+
+    def what(attempt_timeout):
+        attempts.append(attempt_timeout)
+        if len(attempts) < 3:
+            raise RuntimeError('not reachable yet')
+
+    action_plugin.do_until_success_or_timeout(
+        what, timeout=5, connect_timeout=1, what_desc='test', sleep=sleep,
+    )
+
+    assert attempts == [1, 1, 1]
+    assert clock.sleep_calls == []
+
+
+@pytest.mark.parametrize(
+    'timeout, connect_timeout',
+    [
+        (10, -1),
+        (-1, 1),
+    ],
+)
+def test_negative_limits_make_no_attempt(action_plugin, monkeypatch, timeout, connect_timeout):
+    """A negative timeout or connect_timeout fails cleanly before any attempt."""
     clock = FakeClock()
     monkeypatch.setattr(time, 'monotonic', clock.monotonic)
     monkeypatch.setattr(time, 'sleep', clock.sleep)
@@ -163,8 +238,12 @@ class FakeConnection:
         pass
 
 
-def test_run_sets_and_restores_connection_options(mocker):
-    """Set per-attempt options once and restore the originals afterwards."""
+def test_run_sets_and_restores_connection_options(mocker, monkeypatch):
+    """Set per-attempt options once, restore originals, and compute elapsed monotonically."""
+    clock = FakeClock()
+    monkeypatch.setattr(time, 'monotonic', clock.monotonic)
+    monkeypatch.setattr(time, 'sleep', clock.sleep)
+
     task = mocker.MagicMock(Task)
     task.action = 'wait_for_connection'
     task.args = {'sleep': 0}
@@ -173,12 +252,25 @@ def test_run_sets_and_restores_connection_options(mocker):
 
     connection = FakeConnection()
     action_plugin = ActionModule(task, connection, mocker.MagicMock(), None, None)
-    mocker.patch.object(action_plugin, '_execute_module', side_effect=[RuntimeError('not yet'), {'ping': 'pong'}])
+
+    calls = 0
+
+    def fake_execute_module(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        clock.now += 1.4
+        if calls == 1:
+            raise RuntimeError('not yet')
+        return {'ping': 'pong'}
+
+    mocker.patch.object(action_plugin, '_execute_module', side_effect=fake_execute_module)
     mocker.patch.object(action_plugin, '_remove_tmp_path', return_value=None)
 
     result = action_plugin.run(task_vars={})
 
     assert 'failed' not in result
+    assert result['elapsed'] == 2
+    assert clock.sleep_calls == []
     assert connection.set_calls == [
         ('reconnection_retries', 0),
         ('timeout', 5),
@@ -208,6 +300,7 @@ def test_run_restores_connection_options_after_timeout(mocker, monkeypatch):
     result = action_plugin.run(task_vars={})
 
     assert result['failed'] is True
+    assert result['elapsed'] == 1
     assert connection.options == {'timeout': 10, 'reconnection_retries': 3}
 
 
