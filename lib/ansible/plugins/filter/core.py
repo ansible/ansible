@@ -215,8 +215,7 @@ def regex_replace(value='', pattern='', replacement='', ignorecase=False, multil
     _re = re.compile(pattern, flags=flags)
     (output, subs) = _re.subn(replacement, value, count=count)
     if mandatory_count and mandatory_count != subs:
-        raise AnsibleFilterError("'%s' should match %d times, but matches %d times in '%s'"
-                                 % (pattern, mandatory_count, subs, value))
+        raise AnsibleFilterError(f"'{pattern}' should match {mandatory_count} times, but matches {subs} times in '{value}'")
     return output
 
 
