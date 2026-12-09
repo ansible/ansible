@@ -92,7 +92,7 @@ def parse_kv(args, check_raw=False):
                 else:
                     # quoting is decided on the raw value: decoding turns an escaped backslash
                     # before the closing quote into a lone one that would look like an escaped quote
-                    raw_head, _, raw_v = orig_x.partition('=')
+                    raw_head, raw_v = orig_x.partition('=')[::2]
                     if '\\' not in raw_head and is_quoted(raw_v.strip()):
                         options[k.strip()] = v.strip()[1:-1]
                     else:
