@@ -43,6 +43,7 @@ def module_response_deepcopy(v):
     * ``ansible.executor.task_result._as_callback_task_result``
     * ``ansible.vars.clean.clean_facts``
     * ``ansible.vars.namespace_facts``
+    * ``ansible.plugins.strategy.StrategyBase._dupe_vars_per_item``
     """
     if isinstance(v, dict):
         ret = v.copy()
