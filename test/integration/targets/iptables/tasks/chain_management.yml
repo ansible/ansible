@@ -63,7 +63,7 @@
   assert:
     that:
       - result is not failed
-      - iptables_xt_comment.rc != 0 or '"FOOBAR-CHAIN RULE" in result.stdout'
+      - (iptables_xt_comment.rc != 0) or ("FOOBAR-CHAIN RULE" in result.stdout)
 
 - name: flush the foobar chain
   become: true
