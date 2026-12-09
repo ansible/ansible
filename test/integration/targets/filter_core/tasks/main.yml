@@ -414,7 +414,7 @@
 - assert:
     that:
       - "incorrect_mandatory_count is failed"
-      - "' times, but matches ' in incorrect_mandatory_count.msg"
+      - "'should match 1 times, but matches 2 times' in incorrect_mandatory_count.msg"
 
 - name: Verify case-insensitive regex_findall
   assert:
