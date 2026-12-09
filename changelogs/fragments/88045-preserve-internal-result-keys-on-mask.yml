@@ -1,0 +1,2 @@
+bugfixes:
+  - secret masking - preserve internal ``_ansible_*`` task result key names when masking callback results so registering strings such as ``ansible`` as secrets does not break callback output or internal key handling (https://github.com/ansible/ansible/issues/88045).

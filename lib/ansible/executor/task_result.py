@@ -126,8 +126,13 @@ class CallbackTaskResult:
 
         # Because as_result_dict had already created the *_lines entries in the UTR results before the callback, we
         # need to have mask_object rebuild those lines from the masked values if the original text was masked.
+        # Keep internal _ansible_* key names intact so callbacks still inspect control metadata (values remain masked).
         lines_keys = {'stdout': 'stdout_lines', 'stderr': 'stderr_lines'}
-        return _secrets_object.mask_object(result, lines_keys=lines_keys)
+        return _secrets_object.mask_object(
+            result,
+            lines_keys=lines_keys,
+            preserved_key_prefixes=('_ansible_',),
+        )
 
 
 TaskResult = CallbackTaskResult

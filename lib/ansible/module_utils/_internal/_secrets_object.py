@@ -17,6 +17,7 @@ def mask_object(
     *,
     mask_placeholder: str = ...,
     lines_keys: dict[str, str] | None = ...,
+    preserved_key_prefixes: tuple[str, ...] | None = ...,
 ) -> dict[_K | str, _V | str]: ...  # pragma: nocover
 
 
@@ -27,6 +28,7 @@ def mask_object(
     *,
     mask_placeholder: str = ...,
     lines_keys: dict[str, str] | None = ...,
+    preserved_key_prefixes: tuple[str, ...] | None = ...,
 ) -> list[_V | str]: ...  # pragma: nocover
 
 
@@ -37,6 +39,7 @@ def mask_object(
     *,
     mask_placeholder: str = "$REDACTED$",
     lines_keys: dict[str, str] | None = None,
+    preserved_key_prefixes: tuple[str, ...] | None = None,
 ) -> dict | list:
     """
     Recursively mask registered secrets in the dict or list ``value``.
@@ -45,6 +48,9 @@ def mask_object(
     {'stdout': 'stdout_lines'}. A secret spanning multiple lines won't match to the registered secret so this mapping
     allows the masker to rebuild the splitlines() from the newly masked value. This mapping happens under every dict in
     the object graph recursively.
+
+    The ``preserved_key_prefixes`` option names string key prefixes (such as ``('_ansible_',)``) whose mapping key names
+    are left unmasked while still masking their associated values.
     """
     masker = _secret_masker
 
@@ -53,7 +59,7 @@ def mask_object(
             return value
 
         try:
-            return _Walker(masker, mask_placeholder, lines_keys or {}).mask(value)
+            return _Walker(masker, mask_placeholder, lines_keys or {}, preserved_key_prefixes or ()).mask(value)
         except AnsibleSecretMaskError:
             raise
         except Exception:
@@ -65,11 +71,18 @@ def mask_object(
 class _Walker:
     """Masks every string in an object graph with a masker whose lock is already held."""
 
-    def __init__(self, masker: SecretMasker, placeholder: str, lines_keys: dict[str, str]) -> None:
+    def __init__(
+        self,
+        masker: SecretMasker,
+        placeholder: str,
+        lines_keys: dict[str, str],
+        preserved_key_prefixes: tuple[str, ...] = (),
+    ) -> None:
         self._masker = masker
         self._placeholder = placeholder
         self._lines_items = tuple(lines_keys.items())
         self._tracked_keys = frozenset(lines_keys) | frozenset(lines_keys.values())
+        self._preserved_key_prefixes = preserved_key_prefixes
 
     def mask(self, value: _t.Any) -> _t.Any:
         masked = self._mask(value)
@@ -118,7 +131,7 @@ class _Walker:
         tracked = {}
 
         for key, item in value.items():
-            new_key = self.mask(key)
+            new_key = key if self._preserved_key_prefixes and isinstance(key, str) and key.startswith(self._preserved_key_prefixes) else self.mask(key)
 
             # If the key is part of the derived lines mapping, we pretend it is
             # not masked as it will be re-masked if the source text changed.

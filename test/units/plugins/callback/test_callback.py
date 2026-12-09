@@ -424,3 +424,38 @@ def test_v2_v1_method_map() -> None:
     missing = [name for name in expected_names if name not in mapped_names]
 
     assert not missing
+
+
+def test_callback_result_preserves_internal_keys_when_ansible_is_secret(monkeypatch) -> None:
+    """Registering 'ansible' as a secret must not mask internal _ansible_* callback keys."""
+    from ansible.module_utils._internal import _secrets, _secrets_object
+
+    private = _secrets.SecretMasker()
+    private.register_secret_text('ansible')
+    monkeypatch.setattr(_secrets_object, '_secret_masker', private)
+
+    task = MagicMock()
+    task.no_log = False
+    task.delegate_to = None
+    utr = UnifiedTaskResult(
+        is_module=False,
+        result_data={
+            '_ansible_verbose_always': True,
+            '_ansible_item_label': 'label-ansible',
+            'msg': 'hello ansible',
+            'ansible_key': 'ok',
+        },
+    )
+    callback_result = CallbackTaskResult(host=Host('localhost'), task=task, utr=utr)
+    cb = CallbackBase()
+
+    assert '_ansible_verbose_always' in callback_result.result
+    assert callback_result.result['_ansible_verbose_always'] is True
+    assert callback_result.result['_ansible_item_label'] == 'label-$REDACTED$'
+    assert cb._run_is_verbose(callback_result) is True
+    assert cb._get_item_label(callback_result.result) == 'label-$REDACTED$'
+
+    dumped = cb._dump_results(callback_result.result)
+    assert '_ansible_' not in dumped
+    assert 'hello $REDACTED$' in dumped
+    assert '$REDACTED$_key' in dumped

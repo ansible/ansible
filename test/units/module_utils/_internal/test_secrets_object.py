@@ -247,3 +247,24 @@ def test_mask_object_masking_failure_does_not_leak_value(masker, monkeypatch):
 
     assert "hunter2secret" not in str(exc.value)
     assert exc.value.__cause__ is None
+
+
+def test_mask_object_preserved_key_prefixes_keeps_key_names_and_masks_values(masker):
+    masker.register_secret_text("ansible")
+    value = {
+        "_ansible_verbose_always": True,
+        "_ansible_item_label": "item ansible",
+        "_ansible_delegated_vars": {"ansible_host": "host-ansible", "ansible_user": "admin"},
+        "secret_ansible_key": "value ansible",
+        "results": [{"_ansible_no_log": False, "item": "ansible"}],
+    }
+
+    actual = mask_object(value, preserved_key_prefixes=("_ansible_",))
+
+    assert actual == {
+        "_ansible_verbose_always": True,
+        "_ansible_item_label": "item $REDACTED$",
+        "_ansible_delegated_vars": {"$REDACTED$_host": "host-$REDACTED$", "$REDACTED$_user": "admin"},
+        "secret_$REDACTED$_key": "value $REDACTED$",
+        "results": [{"_ansible_no_log": False, "item": "$REDACTED$"}],
+    }
