@@ -1,0 +1,2 @@
+bugfixes:
+  - ansible-doc - fix typo that made ``added_in`` fallback to core instead of the collection.
