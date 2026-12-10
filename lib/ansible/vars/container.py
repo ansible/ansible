@@ -79,7 +79,7 @@ class VarsContainer(ChainMap):
 
     def _merged(self) -> dict[str, _t.Any]:
         """Return a flat snapshot of the container, ordered from lowest to highest precedence."""
-        merged: dict[str, t.Any] = {}
+        merged: dict[str, _t.Any] = {}
 
         for layer in reversed(self.maps):
             merged.update(layer)

@@ -178,11 +178,11 @@ class Task(Base, Conditional, Taggable, CollectionSearch, Notifiable, Delegatabl
         task = Task(block=block, role=role, task_include=task_include)
         return task.load_data(data, variable_manager=variable_manager, loader=loader)
 
-    def _post_validate_module_defaults(self, attr: str, value: t.Any, templar: TemplateEngine) -> t.Any:
+    def _post_validate_module_defaults(self, attr: str, value: _t.Any, templar: TemplateEngine) -> _t.Any:
         """Override module_defaults post validation to disable templating, which is handled by args post validation."""
         return value
 
-    def _post_validate_args(self, attr: str, value: t.Any, templar: TemplateEngine) -> dict[str, t.Any]:
+    def _post_validate_args(self, attr: str, value: _t.Any, templar: TemplateEngine) -> dict[str, _t.Any]:
         try:
             self.action = templar.template(self.action)
         except AnsibleValueOmittedError:
