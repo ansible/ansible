@@ -79,8 +79,8 @@ class Task(Base, Conditional, Taggable, CollectionSearch, Notifiable, Delegatabl
     # inheritance is only triggered if the 'current value' is Sentinel,
     # default can be set at play/top level object and inheritance will take it's course.
 
-    args = t.cast(dict, NonInheritableFieldAttribute(isa='dict', default=dict))
-    action = t.cast(str, NonInheritableFieldAttribute(isa='string'))
+    args = _t.cast(dict, NonInheritableFieldAttribute(isa='dict', default=dict))
+    action = _t.cast(str, NonInheritableFieldAttribute(isa='string'))
 
     async_val = NonInheritableFieldAttribute(isa='int', default=0, alias='async')
     changed_when = NonInheritableFieldAttribute(isa='list', default=list)
