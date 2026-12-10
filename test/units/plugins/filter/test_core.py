@@ -10,8 +10,8 @@ import pytest
 
 from ansible._internal._datatag._tags import Origin
 from ansible.module_utils.common.text.converters import to_native
-from ansible.plugins.filter.core import register_secret, to_bool, to_uuid
-from ansible.errors import AnsibleError, AnsibleTemplatePluginError
+from ansible.plugins.filter.core import regex_replace, register_secret, to_bool, to_uuid
+from ansible.errors import AnsibleError, AnsibleFilterError, AnsibleTemplatePluginError
 from ansible.template import Templar, trust_as_template, is_trusted_as_template
 from ...test_utils.controller.display import emits_warnings
 
@@ -143,3 +143,16 @@ def test_register_secret_invalid_ignore(secret: object) -> None:
             assert register_secret(secret, validation_action="ignore") == secret  # type: ignore[arg-type]
 
     m.assert_not_called()
+
+
+@pytest.mark.parametrize('mandatory_count, count, expected_subs', (
+    (1, 0, 2),
+    (3, 0, 2),
+    (2, 1, 1),
+))
+def test_regex_replace_mandatory_count_error_reports_actual_matches(mandatory_count: int, count: int, expected_subs: int) -> None:
+    """The error must report how many substitutions were made, not the ``count`` argument."""
+    with pytest.raises(AnsibleFilterError) as error:
+        regex_replace('foo=bar=baz', '=', ':', count=count, mandatory_count=mandatory_count)
+
+    assert f"should match {mandatory_count} times, but matches {expected_subs} times" in str(error.value)
