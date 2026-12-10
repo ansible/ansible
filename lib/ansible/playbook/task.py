@@ -17,7 +17,7 @@
 
 from __future__ import annotations
 
-import typing as t
+import typing as _t
 
 from ansible import constants as C
 from ansible.module_utils.common.sentinel import Sentinel
@@ -46,7 +46,7 @@ from ansible.utils.display import Display
 
 from ansible.utils.vars import validate_variable_name
 
-if t.TYPE_CHECKING:
+if _t.TYPE_CHECKING:
     from ansible.vars.manager import V
 
 __all__ = ['Task']
