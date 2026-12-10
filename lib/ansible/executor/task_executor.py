@@ -308,10 +308,12 @@ class TaskExecutor:
         # since `self._task` is either a copy referred to by `tmp_task` in `_run_loop`
         # or just a singular non-looped task
 
-        # always override, since a templated result could be an omit (-> None)
+        # always override, since a templated result could be an omit/sentinel (-> None)
         self._task.delegate_to = delegated_host_name
-        if delegated_host_name is None:
+
+        if delegated_host_name is not None:
             task_ctx.task_vars['ansible_delegated_host'] = delegated_host_name
+
         task_ctx.task_vars.update(delegated_vars)
 
     def _execute(self) -> UnifiedTaskResult:
