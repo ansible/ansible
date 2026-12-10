@@ -338,6 +338,7 @@ class GalaxyAPI:
         if not cache_key:
             cache_key = url_info.path
         query = parse_qs(url_info.query)
+        pending_cache = None
         if cache and self._cache:
             server_cache = self._cache.setdefault(cache_id, {})
             iso_datetime_format = '%Y-%m-%dT%H:%M:%SZ'
@@ -381,7 +382,7 @@ class GalaxyAPI:
                 # The cache entry had expired or does not exist, start a new blank entry to be filled later.
                 expires = datetime.datetime.now(datetime.timezone.utc)
                 expires += datetime.timedelta(days=1)
-                server_cache[cache_key] = {
+                pending_cache = {
                     'expires': expires.strftime(iso_datetime_format),
                     'paginated': False,
                 }
@@ -406,6 +407,8 @@ class GalaxyAPI:
                                % (resp.url, to_native(resp_data)))
 
         if cache and self._cache:
+            if pending_cache:
+                self._cache[cache_id][cache_key] = pending_cache
             path_cache = self._cache[cache_id][cache_key]
 
             # v3 can return data or results for paginated results. Scan the result so we can determine what to cache.
