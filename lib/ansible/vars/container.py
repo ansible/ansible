@@ -23,7 +23,7 @@ class VarsContainer(ChainMap):
         super().__init__(*[dict(m) for m in maps])
 
     @classmethod
-    def _from_layers(cls, layers: _t.Iterable[dict[str, _t.Any]]) -> VarsContainer:
+    def _from_layers(cls, layers: _t.Iterable[MutableMapping[str, _t.Any]]) -> VarsContainer:
         result = cls.__new__(cls)
         result.maps = list(layers) or [{}]
 
