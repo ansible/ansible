@@ -1503,12 +1503,17 @@ class Jinja2Loader(PluginLoader):
         except ImportError as e:
             raise KeyError(to_native(e))
 
+        try:
+            package_path = pkg.__path__
+        except AttributeError:
+            return get_with_context_result(None, context.nope(f'{acr.n_python_package_name!r} is not a Python package'))
+
         parent_prefix = acr.collection
         if acr.subdirs:
             parent_prefix = '{0}.{1}'.format(parent_prefix, acr.subdirs)
 
         try:
-            for dummy, module_name, ispkg in pkgutil.iter_modules(pkg.__path__, prefix=parent_prefix + '.'):
+            for dummy, module_name, ispkg in pkgutil.iter_modules(package_path, prefix=parent_prefix + '.'):
                 if ispkg:
                     continue
 
