@@ -1,0 +1,86 @@
+---
+- name: run_once set_fact values are visible to every host
+  hosts: testhost,testhost2
+  gather_facts: false
+  tasks:
+    - name: set nested facts for the whole batch
+      set_fact:
+        hostref_shared:
+          nested:
+            value: "{{ inventory_hostname }}"
+      run_once: true
+
+    - name: set a per host fact
+      set_fact:
+        hostref_per_host: "{{ inventory_hostname }}"
+
+    - name: every host must have its own per host fact and the same run_once value
+      assert:
+        that:
+          - hostref_shared.nested.value == (ansible_play_hosts_all | first)
+          - hostref_per_host == inventory_hostname
+
+- name: run_once set_fact with cacheable must be isolated per host
+  hosts: testhost,testhost2
+  gather_facts: false
+  tasks:
+    - name: set nested cacheable facts for the whole batch
+      set_fact:
+        hostref_shared_cacheable:
+          nested:
+            value: "{{ inventory_hostname }}"
+        cacheable: true
+      run_once: true
+
+    - name: set a per host cacheable fact
+      set_fact:
+        hostref_per_host_cacheable: "{{ inventory_hostname }}"
+        cacheable: true
+
+    - name: every host must have its own cached fact and the same run_once value
+      assert:
+        that:
+          - hostref_shared_cacheable.nested.value == (ansible_play_hosts_all | first)
+          - hostref_per_host_cacheable == inventory_hostname
+          - ansible_facts.hostref_per_host_cacheable == inventory_hostname
+
+- name: run_once include_vars
+  hosts: testhost,testhost2
+  gather_facts: false
+  tasks:
+    - name: include nested vars for the whole batch
+      include_vars:
+        file: vars/hostref_shared.yml
+      run_once: true
+
+    - name: include vars for each host
+      include_vars:
+        file: vars/hostref_per_host.yml
+
+    - name: every host must have its own included vars and the same run_once value
+      assert:
+        that:
+          - hostref_shared_include.nested.value == 'shared'
+          - hostref_per_host_include == inventory_hostname
+
+- name: run_once register
+  hosts: testhost,testhost2
+  gather_facts: false
+  tasks:
+    - name: register a result for the whole batch
+      debug:
+        msg: "{{ inventory_hostname }}"
+      run_once: true
+      register: hostref_shared_register
+
+    - name: register a result for each host
+      debug:
+        msg: "{{ inventory_hostname }}"
+      register: hostref_per_host_register
+
+    - name: every host must have its own registered result and the same run_once value
+      assert:
+        that:
+          - hostref_shared_register.msg == (ansible_play_hosts_all | first)
+          - hostref_per_host_register.msg == inventory_hostname
+...

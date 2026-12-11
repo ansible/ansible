@@ -1,0 +1,2 @@
+bugfixes:
+  - run_once - variables registered by ``run_once`` tasks are now 'deep copied' to avoid references to data structures to be used across hosts.
