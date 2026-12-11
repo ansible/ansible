@@ -160,6 +160,23 @@
     - (install_cross_dep_actual.results[2].content | b64decode | from_json).collection_info.version == '0.9.9'
     - (install_cross_dep_actual.results[3].content | b64decode | from_json).collection_info.version == '1.2.2'
 
+- vars:
+    broken_server: '{{ galaxy_ng_server }}/content/broken/'
+  block:
+  - name: install collections when the first server in the list is broken
+    command: ansible-galaxy collection install parent_dep.parent_collection:1.0.0 -p {{ galaxy_dir }}/broken_server_first --clear-response-cache -vvvv
+    register: install_broken_first
+    environment:
+      ANSIBLE_CONFIG: '{{ galaxy_dir }}/ansible.cfg'
+      ANSIBLE_GALAXY_SERVER_LIST: broken,galaxy_ng
+      ANSIBLE_GALAXY_SERVER_BROKEN_URL: '{{ broken_server }}'
+
+  - name: assert the broken server is called for every collection without a cache error
+    assert:
+      that:
+      - install_broken_first.stderr is not search("Skipping Galaxy server")
+      - install_broken_first.stdout | regex_findall("Calling Galaxy at " ~ broken_server ~ "$", multiline=True) | length > 1
+
 - name: run ansible-galaxy collection download tests
   include_tasks: download.yml
   args:
