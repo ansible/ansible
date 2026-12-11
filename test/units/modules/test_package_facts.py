@@ -16,7 +16,7 @@ APK3_QUERY = json.dumps([
 
 
 def run_apk(mocker, query, info=None):
-    """Run APK.list_installed with ``apk query`` answering ``query`` and ``apk info -v`` answering ``info``."""
+    """Set up APK with ``apk query`` answering ``query`` and ``apk info -v`` answering ``info``."""
     results = {'query': query, 'info': info}
 
     def run_command(cmd, **kwargs):
@@ -27,25 +27,40 @@ def run_apk(mocker, query, info=None):
 
     apk = package_facts.APK()
     apk._cli = '/sbin/apk'
-    return apk, apk.list_installed(), module
+    return apk, module
 
 
 def test_apk_query_is_used_when_available(mocker):
-    apk, installed, module = run_apk(mocker, (0, APK3_QUERY, ''))
+    apk, module = run_apk(mocker, (0, APK3_QUERY, ''))
+
+    installed = apk.list_installed()
 
     assert [c.args[0][1] for c in module.run_command.call_args_list] == ['query']
-    assert [apk.get_package_details(p) for p in installed] == [
+    assert installed == [
         {'name': 'musl', 'version': '1.2.5', 'release': 'r21'},
         {'name': 'busybox', 'version': '1.37.0', 'release': 'r30'},
     ]
 
 
+def test_apk_query_preserves_release_less_versions(mocker):
+    query = json.dumps([{'name': 'base-files', 'version': '1683~e94d4f2022'}, {'name': 'unversioned'}])
+    apk, module = run_apk(mocker, (0, query, ''))
+
+    assert apk.get_packages() == {
+        'base-files': [{'name': 'base-files', 'version': '1683~e94d4f2022', 'release': '', 'source': 'apk'}],
+        'unversioned': [{'name': 'unversioned', 'version': '', 'release': '', 'source': 'apk'}],
+    }
+    assert [c.args[0][1] for c in module.run_command.call_args_list] == ['query']
+
+
 def test_apk_info_is_used_when_query_is_not_supported(mocker):
     unsupported = (1, '', '/sbin/apk: unrecognized option: installed\n')
-    apk, installed, module = run_apk(mocker, unsupported, (0, 'alpine-baselayout-3.7.0-r0\nmusl-1.2.5-r13\n', ''))
+    apk, module = run_apk(mocker, unsupported, (0, 'alpine-baselayout-3.7.0-r0\nmusl-1.2.5-r13\n', ''))
+
+    installed = apk.list_installed()
 
     assert [c.args[0][1] for c in module.run_command.call_args_list] == ['query', 'info']
-    assert [apk.get_package_details(p) for p in installed] == [
+    assert installed == [
         {'name': 'alpine-baselayout', 'version': '3.7.0', 'release': 'r0'},
         {'name': 'musl', 'version': '1.2.5', 'release': 'r13'},
     ]
@@ -53,7 +68,8 @@ def test_apk_info_is_used_when_query_is_not_supported(mocker):
 
 def test_apk_fails_when_neither_command_works(mocker):
     with pytest.raises(Exception, match='Unable to list packages rc=1'):
-        run_apk(mocker, (1, '', 'unrecognized option'), (1, '', 'broken database'))
+        apk, _module = run_apk(mocker, (1, '', 'unrecognized option'), (1, '', 'broken database'))
+        apk.list_installed()
 
 
 @pytest.mark.parametrize('line, expected', [
@@ -61,5 +77,20 @@ def test_apk_fails_when_neither_command_works(mocker):
     ('py3-setuptools-pyc-80.9.0-r0', {'name': 'py3-setuptools-pyc', 'version': '80.9.0', 'release': 'r0'}),
     ('base-files-1683~e94d4f2022', {'name': 'base-files', 'version': '1683~e94d4f2022', 'release': ''}),
 ])
-def test_apk_info_line_details(line, expected):
-    assert package_facts.APK().get_package_details(line) == expected
+def test_apk_info_line_details(mocker, line, expected):
+    apk, _module = run_apk(mocker, (1, '', 'unrecognized option'), (0, line + '\n', ''))
+
+    assert apk.list_installed() == [expected]
+
+
+@pytest.mark.parametrize('query, info', [
+    ((0, APK3_QUERY, ''), None),
+    ((1, '', 'unrecognized option'), (0, 'musl-1.2.5-r21\nbusybox-1.37.0-r30\n', '')),
+])
+def test_apk_get_packages(mocker, query, info):
+    apk, _module = run_apk(mocker, query, info)
+
+    assert apk.get_packages() == {
+        'musl': [{'name': 'musl', 'version': '1.2.5', 'release': 'r21', 'source': 'apk'}],
+        'busybox': [{'name': 'busybox', 'version': '1.37.0', 'release': 'r30', 'source': 'apk'}],
+    }
