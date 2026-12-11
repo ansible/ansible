@@ -919,8 +919,13 @@ def _flatten_and_lazify_vars(mapping: c.Mapping) -> t.Iterable[c.Mapping]:
     """Prevent deeply-nested Jinja vars ChainMaps from being created by nested contexts and ensure that all top-level containers support lazy templating."""
     mapping_type = type(mapping)
     if isinstance(mapping, ChainMap):
-        for m in mapping.maps:
-            yield from _flatten_and_lazify_vars(m)
+        if (flattened := getattr(mapping, '_flattened_vars', None)) is not None:
+            # A container which offers a flat view is lazified as a single layer; keeping it layered would require a chain
+            # lookup (with a raised KeyError per layer) for every variable access and a lazy wrapper for every layer.
+            yield from _flatten_and_lazify_vars(flattened())
+        else:
+            for m in mapping.maps:
+                yield from _flatten_and_lazify_vars(m)
     elif mapping_type is _AnsibleLazyTemplateDict:
         yield mapping
     elif mapping_type in (dict, _AnsibleTaggedDict):

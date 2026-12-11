@@ -15,25 +15,37 @@ __all__ = ['VarsContainer']
 
 class VarsContainer(ChainMap):
     """
-    dict compatible chainmap
+    A dict-compatible chain of variable layers.
     """
+
+    _flat: dict[str, _t.Any] | None
+    _owns_top_layer: bool
 
     def __init__(self, *maps: Mapping[str, _t.Any]) -> None:
         # take ownership of the provided mappings, so they are never modified by this container
         super().__init__(*[dict(m) for m in maps])
+        self._flat = None
+        self._owns_top_layer = True
 
     @classmethod
-    def _from_layers(cls, layers: _t.Iterable[MutableMapping[str, _t.Any]]) -> VarsContainer:
+    def _from_layers(
+        cls,
+        layers: _t.Iterable[MutableMapping[str, _t.Any]],
+        *,
+        flat: dict[str, _t.Any] | None = None,
+        owns_top_layer: bool = True,
+    ) -> VarsContainer:
         result = cls.__new__(cls)
         result.maps = list(layers) or [{}]
+        result._flat = flat
+        result._owns_top_layer = owns_top_layer
 
         return result
 
     def copy(self) -> VarsContainer:
-        """
-        Shallow copy of the container.
-        """
-        return self._from_layers([self.maps[0].copy(), *self.maps[1:]])
+        return self._from_layers(self.maps, flat=self._flat, owns_top_layer=False)
+
+    __copy__ = copy
 
     def new_child(self, m: Mapping[str, _t.Any] | None = None, **kwargs: _t.Any) -> VarsContainer:
         layer = {} if m is None else dict(m)
@@ -43,11 +55,29 @@ class VarsContainer(ChainMap):
 
         return self._from_layers([layer, *self.maps])
 
+    def __getitem__(self, key: str) -> _t.Any:
+        if (flat := self._flat) is not None:
+            return flat[key]
+
+        return super().__getitem__(key)
+
+    def __contains__(self, key: object) -> bool:
+        if (flat := self._flat) is not None:
+            return key in flat
+
+        return super().__contains__(key)
+
+    def __len__(self) -> int:
+        return len(self._flattened_vars())
+
     def __setitem__(self, key: str, value: _t.Any) -> None:
-        # layers can be shared with other containers (copy/new_child/|), so copy before writing
-        layer = self.maps[0].copy()
-        layer[key] = value
-        self.maps[0] = layer
+        if not self._owns_top_layer:
+            # the top layer is shared by a copy/new_child/|; copy it before writing
+            self.maps[0] = self.maps[0].copy()
+            self._owns_top_layer = True
+
+        self.maps[0][key] = value
+        self._flat = None
 
     def __delitem__(self, key: str) -> None:
         found = False
@@ -57,13 +87,22 @@ class VarsContainer(ChainMap):
                 continue
 
             found = True
-            # same as above: never modify a layer in place, it may be shared
-            layer = layer.copy()
-            del layer[key]
-            self.maps[index] = layer
+
+            if index == 0 and self._owns_top_layer:
+                del self.maps[0][key]
+            else:
+                # layers can be shared with other containers (copy/new_child/|), so copy before writing
+                layer = layer.copy()
+                del layer[key]
+                self.maps[index] = layer
+
+                if index == 0:
+                    self._owns_top_layer = True
 
         if not found:
             raise KeyError(key)
+
+        self._flat = None
 
     def pop(self, key: str, *default: _t.Any) -> _t.Any:
         try:
@@ -77,32 +116,35 @@ class VarsContainer(ChainMap):
 
         return value
 
-    def _merged(self) -> dict[str, _t.Any]:
-        """Return a flat snapshot of the container, ordered from lowest to highest precedence."""
-        merged: dict[str, _t.Any] = {}
+    def _flattened_vars(self) -> Mapping[str, _t.Any]:
+        """Return the cached flat view of the container, building it on first use."""
+        if self._flat is None:
+            self._flat = {}
 
-        for layer in reversed(self.maps):
-            merged.update(layer)
+            for layer in reversed(self.maps):
+                self._flat.update(layer)
 
-        return merged
+        return self._flat
 
     # the inherited ChainMap views resolve each key through `__getitem__`, which walks the layers
     # for every key; these build a single flat view instead, which is what iterating the whole
     # container (e.g. building the `vars` magic variable) needs.
     def __iter__(self) -> _t.Iterator[str]:
-        return iter(self._merged())
+        return iter(self._flattened_vars())
 
     def keys(self) -> _t.KeysView[str]:
-        return self._merged().keys()
+        return self._flattened_vars().keys()
 
     def values(self) -> _t.ValuesView[_t.Any]:
-        return self._merged().values()
+        return self._flattened_vars().values()
 
     def items(self) -> _t.ItemsView[str, _t.Any]:
-        return self._merged().items()
+        return self._flattened_vars().items()
 
     def clear(self) -> None:
         self.maps = [{}]
+        self._flat = {}
+        self._owns_top_layer = True
 
     def update(self, *args: _t.Any, **kwargs: _t.Any) -> None:
         """Add the given data as a new highest precedence layer, honoring ``DEFAULT_HASH_BEHAVIOUR``."""
@@ -131,6 +173,8 @@ class VarsContainer(ChainMap):
             layer = self._merged_layer(layer)
 
         self.maps.insert(0, layer)
+        self._flat = None
+        self._owns_top_layer = True
 
     def _merged_layer(self, layer: dict[str, _t.Any]) -> dict[str, _t.Any]:
         """Return a copy of `layer` with mapping values merged into the values already present in this container."""
@@ -172,5 +216,6 @@ class VarsContainer(ChainMap):
 
         result = self.copy()
         result.maps.append(dict(other))
+        result._flat = None
 
         return result
