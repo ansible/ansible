@@ -212,26 +212,28 @@ class TestLocalConnectionClass(unittest.TestCase):
         self.assertIn('doas: Authentication failed', str(ctx.exception))
 
     def test_exec_command_closes_pty_fds_if_popen_fails(self):
-        """PTY descriptors must not leak if subprocess.Popen raises."""
+        """PTY and controlling-tty error pipe descriptors must not leak if subprocess.Popen raises."""
         become = _DummyBecome(prompt='doas password:', password='secret')
         conn = _make_connection(become=become, pipelining=False, timeout=2)
 
         closed = []
         with (
             mock.patch('ansible.plugins.connection.local.pty.openpty', return_value=(101, 102)),
+            mock.patch('ansible.plugins.connection.local.os.pipe', return_value=(103, 104)),
             mock.patch('ansible.plugins.connection.local.os.close', side_effect=closed.append),
             mock.patch('ansible.plugins.connection.local.subprocess.Popen', side_effect=OSError('spawn failed')),
             self.assertRaises(OSError),
         ):
             conn.exec_command('true', sudoable=True)
 
-        self.assertEqual(set(closed), {101, 102})
+        self.assertEqual(set(closed), {101, 102, 103, 104})
 
     def _popen_kwargs(self, become, can_set_ctty=True):
         conn = _make_connection(become=become, pipelining=False, timeout=2)
 
         with (
             mock.patch('ansible.plugins.connection.local.pty.openpty', return_value=(101, 102)),
+            mock.patch('ansible.plugins.connection.local.os.pipe', return_value=(103, 104)),
             mock.patch('ansible.plugins.connection.local.os.close'),
             mock.patch('ansible.plugins.connection.local._CAN_SET_CONTROLLING_TTY', can_set_ctty),
             mock.patch('ansible.plugins.connection.local.subprocess.Popen', side_effect=OSError('stop')) as popen_mock,
@@ -251,6 +253,7 @@ class TestLocalConnectionClass(unittest.TestCase):
 
             self.assertEqual('preexec_fn' in kwargs, require_tty)
             self.assertEqual(bool(kwargs.get('start_new_session')), require_tty)
+            self.assertEqual('pass_fds' in kwargs, require_tty)
 
     def test_exec_command_without_tiocsctty_support_uses_pty_as_stdin_only(self):
         """Platforms without TIOCSCTTY keep the previous behavior."""
@@ -260,10 +263,106 @@ class TestLocalConnectionClass(unittest.TestCase):
 
         self.assertNotIn('preexec_fn', kwargs)
         self.assertNotIn('start_new_session', kwargs)
+        self.assertNotIn('pass_fds', kwargs)
 
-    def test_set_controlling_tty_ignores_ioctl_failure(self):
-        with mock.patch('ansible.plugins.connection.local.fcntl.ioctl', side_effect=OSError(errno.EPERM, 'denied')):
-            local._set_controlling_tty()
+    def test_set_controlling_tty_reports_ioctl_failure_and_closes_fd(self):
+        r_fd, w_fd = os.pipe()
+        try:
+            with mock.patch('ansible.plugins.connection.local.fcntl.ioctl', side_effect=OSError(errno.EPERM, 'denied')):
+                local._set_controlling_tty(w_fd)
+            with self.assertRaises(OSError):
+                os.fstat(w_fd)
+            self.assertIn(b'denied', os.read(r_fd, 4096))
+        finally:
+            os.close(r_fd)
+
+    def test_exec_command_warns_when_controlling_tty_fails(self):
+        """A TIOCSCTTY failure in the child is surfaced as a warning in the parent without aborting execution."""
+        become = _DummyBecome(prompt='[sudo] password:', password='secret')
+        conn = _make_connection(become=become, pipelining=False, timeout=5)
+
+        script = (
+            "import sys\n"
+            "sys.stderr.write('[sudo] password: ')\n"
+            "sys.stderr.flush()\n"
+            "pw = sys.stdin.readline().strip()\n"
+            "assert pw == 'secret', repr(pw)\n"
+            f"sys.stdout.write('{become.success}\\nfallback-ok\\n')\n"
+            "sys.stdout.flush()\n"
+        )
+        cmd = f"{shlex.quote(sys.executable)} -c {shlex.quote(script)}"
+
+        with (
+            mock.patch('ansible.plugins.connection.local.fcntl.ioctl', side_effect=OSError(errno.EPERM, 'denied')),
+            mock.patch.object(local.display, 'warning') as warning_mock,
+        ):
+            rc, stdout, stderr = conn.exec_command(cmd, sudoable=True)
+
+        self.assertEqual(rc, 0)
+        self.assertEqual(stdout, b'fallback-ok\n')
+        self.assertEqual(stderr, b'')
+        warning_mock.assert_called_once()
+        self.assertIn('Unable to set controlling terminal for become pty', warning_mock.call_args.args[0])
+        self.assertIn('denied', warning_mock.call_args.args[0])
+
+    def test_exec_command_does_not_leak_ctty_error_fd_to_child(self):
+        """The controlling-tty error pipe write fd is closed in preexec_fn before exec."""
+        become = _DummyBecome(prompt='doas password:', password='secret')
+        conn = _make_connection(become=become, pipelining=False, timeout=5)
+        real_popen = subprocess.Popen
+        passed_fds = []
+
+        def tracking_popen(*args, **kwargs):
+            passed_fds.extend(kwargs.get('pass_fds', ()))
+            return real_popen(*args, **kwargs)
+
+        script = (
+            "import errno, os, sys\n"
+            "open_fds = []\n"
+            "for fd in range(3, 256):\n"
+            "    try:\n"
+            "        os.fstat(fd)\n"
+            "    except OSError as ex:\n"
+            "        if ex.errno == errno.EBADF:\n"
+            "            continue\n"
+            "    open_fds.append(fd)\n"
+            "with open('/dev/tty', 'r+b', buffering=0) as tty:\n"
+            "    tty.write(b'doas password: ')\n"
+            "    pw = tty.readline().strip()\n"
+            "assert pw == b'secret', repr(pw)\n"
+            f"sys.stdout.write('{become.success}\\n' + ','.join(str(x) for x in open_fds) + '\\n')\n"
+            "sys.stdout.flush()\n"
+        )
+        cmd = f"{shlex.quote(sys.executable)} -c {shlex.quote(script)}"
+
+        with mock.patch('ansible.plugins.connection.local.subprocess.Popen', side_effect=tracking_popen):
+            rc, stdout, stderr = conn.exec_command(cmd, sudoable=True)
+
+        self.assertEqual(rc, 0)
+        self.assertEqual(stderr, b'')
+        self.assertEqual(len(passed_fds), 1)
+        child_fds = {int(x) for x in stdout.decode().strip().split(',') if x}
+        self.assertNotIn(passed_fds[0], child_fds)
+
+    def test_exec_command_warns_when_ctty_pipe_fails(self):
+        """If creating the controlling-tty error pipe fails, warn and continue with PTY as stdin only."""
+        become = _DummyBecome(prompt='doas password:', password='secret')
+        conn = _make_connection(become=become, pipelining=False, timeout=2)
+
+        with (
+            mock.patch('ansible.plugins.connection.local.pty.openpty', return_value=(101, 102)),
+            mock.patch('ansible.plugins.connection.local.os.pipe', side_effect=OSError(errno.EMFILE, 'too many files')),
+            mock.patch('ansible.plugins.connection.local.os.close'),
+            mock.patch.object(local.display, 'warning') as warning_mock,
+            mock.patch('ansible.plugins.connection.local.subprocess.Popen', side_effect=OSError('stop')) as popen_mock,
+            self.assertRaises(OSError),
+        ):
+            conn.exec_command('true', sudoable=True)
+
+        warning_mock.assert_called_once()
+        self.assertIn('too many files', warning_mock.call_args.args[0])
+        self.assertNotIn('preexec_fn', popen_mock.call_args.kwargs)
+        self.assertNotIn('start_new_session', popen_mock.call_args.kwargs)
 
     def test_exec_command_become_dev_tty_without_parent_ctty(self):
         """Works when the worker process itself has no controlling terminal (setsid)."""

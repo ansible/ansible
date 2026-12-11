@@ -62,12 +62,20 @@ display = Display()
 _CAN_SET_CONTROLLING_TTY = hasattr(termios, 'TIOCSCTTY')
 
 
-def _set_controlling_tty() -> None:
+def _set_controlling_tty(err_fd: int) -> None:
     """Attach stdin (the allocated PTY secondary) as the child session's controlling terminal, on a best-effort basis."""
     try:
         fcntl.ioctl(0, termios.TIOCSCTTY, 0)
-    except OSError:
-        pass  # the command still runs with the PTY as stdin, which is the behavior without a controlling terminal
+    except OSError as ex:
+        try:
+            os.write(err_fd, str(ex).encode('utf-8', errors='surrogateescape'))
+        except OSError:
+            pass
+    finally:
+        try:
+            os.close(err_fd)
+        except OSError:
+            pass
 
 
 class Connection(ConnectionBase):
@@ -121,6 +129,8 @@ class Connection(ConnectionBase):
 
         pty_primary = None
         stdin = subprocess.PIPE
+        ctty_err_r: int | None = None
+        ctty_err_w: int | None = None
         popen_kwargs: dict[str, t.Any] = {}
         if sudoable and self.become and self.become.expect_prompt() and not self.get_option('pipelining'):
             # Create a pty if sudoable for privilege escalation that needs it.
@@ -132,11 +142,20 @@ class Connection(ConnectionBase):
             except OSError as ex:
                 display.debug(f"Unable to open pty: {ex}")
             else:
-                if _CAN_SET_CONTROLLING_TTY and getattr(self.become, 'require_tty', False):
-                    # Become plugins that declare `require_tty` may open /dev/tty directly (such as doas), so start a
-                    # new session with the PTY secondary as its controlling terminal.
-                    popen_kwargs['start_new_session'] = True
-                    popen_kwargs['preexec_fn'] = _set_controlling_tty
+                if getattr(self.become, 'require_tty', False):
+                    if _CAN_SET_CONTROLLING_TTY:
+                        try:
+                            ctty_err_r, ctty_err_w = os.pipe()
+                        except OSError as ex:
+                            display.warning(f"Unable to set controlling terminal for become pty: {ex}")
+                        else:
+                            # Become plugins that declare `require_tty` may open /dev/tty directly (such as doas), so start a
+                            # new session with the PTY secondary as its controlling terminal.
+                            popen_kwargs['start_new_session'] = True
+                            popen_kwargs['pass_fds'] = (ctty_err_w,)
+                            popen_kwargs['preexec_fn'] = functools.partial(_set_controlling_tty, ctty_err_w)
+                    else:
+                        display.debug("Unable to set controlling terminal for become pty: TIOCSCTTY is not available on this platform")
 
         try:
             p = subprocess.Popen(
@@ -150,27 +169,47 @@ class Connection(ConnectionBase):
                 **popen_kwargs,
             )
         except BaseException:
-            if pty_primary is not None:
-                os.close(stdin)
-                os.close(pty_primary)
+            for fd in (stdin if pty_primary is not None else None, pty_primary, ctty_err_r, ctty_err_w):
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
             raise
 
-        # if we created a pty, we can close the other half of the pty now, otherwise primary is stdin
-        if pty_primary is not None:
-            os.close(stdin)
-
-        display.debug("done running command with Popen()")
-
         try:
+            # if we created a pty, we can close the other half of the pty now, otherwise primary is stdin
+            if pty_primary is not None:
+                os.close(stdin)
+
+            if ctty_err_w is not None:
+                os.close(ctty_err_w)
+                ctty_err_w = None
+
+            if ctty_err_r is not None:
+                try:
+                    ctty_err = os.read(ctty_err_r, 4096)
+                finally:
+                    os.close(ctty_err_r)
+                    ctty_err_r = None
+                if ctty_err:
+                    display.warning(f"Unable to set controlling terminal for become pty: {to_text(ctty_err)}")
+
+            display.debug("done running command with Popen()")
+
             become_stdout_bytes, become_stderr_bytes = self._ensure_become_success(p, pty_primary, sudoable)
 
             display.debug("getting output with communicate()")
             stdout, stderr = p.communicate(in_data)
             display.debug("done communicating")
         finally:
-            # finally, close the other half of the pty, if it was created
-            if pty_primary is not None:
-                os.close(pty_primary)
+            # finally, close any remaining fds, if they were created
+            for fd in (ctty_err_w, ctty_err_r, pty_primary):
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
 
         # preserve output from privilege escalation stage as `bytes`; it may contain actual output (eg `raw`) or error messages
         stdout = become_stdout_bytes + stdout
