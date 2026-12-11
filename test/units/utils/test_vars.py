@@ -18,16 +18,23 @@
 
 from __future__ import annotations
 
+import typing as t
+import unittest
 from collections import defaultdict
-
 from unittest import mock
 
-import unittest
+import pytest
 
-from ansible.errors import AnsibleError
+if t.TYPE_CHECKING:
+    import pytest_mock as pt_mock
+
+from ansible import context
 from ansible._internal._datatag._tags import Origin
+from ansible.errors import AnsibleError, AnsibleOptionsError
+from ansible.parsing.dataloader import DataLoader
 from ansible.parsing.vault import EncryptedString
-from ansible.utils.vars import combine_vars, merge_hash, transform_to_native_types
+from ansible.utils.context_objects import CLIArgs
+from ansible.utils.vars import combine_vars, display, load_extra_vars, merge_hash, transform_to_native_types
 from units.mock.vault_helper import VaultTestHelper
 
 
@@ -305,3 +312,134 @@ def test_transform_to_native_types_unredacted(_vault_secrets_context: None) -> N
     assert result == dict(enc=plaintext)
     assert all(type(key) is str for key in result.keys())  # pylint: disable=unidiomatic-typecheck
     assert all(type(value) is str for value in result.values())  # pylint: disable=unidiomatic-typecheck
+
+
+@pytest.fixture
+def _extra_vars_cache() -> t.Generator[None, None, None]:
+    """Isolate the memoization cache used by load_extra_vars, restoring any previously cached value afterwards."""
+    cached = load_extra_vars.__dict__.pop('extra_vars', None)
+
+    yield
+
+    load_extra_vars.__dict__.pop('extra_vars', None)
+
+    if cached is not None:
+        load_extra_vars.__dict__['extra_vars'] = cached
+
+
+@pytest.mark.usefixtures('_extra_vars_cache')
+def test_load_extra_vars_caches_empty_result(mocker: pt_mock.MockerFixture) -> None:
+    """Verify an empty result is cached, so parsing and any warnings happen once per process, not once per caller."""
+    mocker.patch.object(context, 'CLIARGS', CLIArgs({'extra_vars': [' ']}))
+    mock_warning = mocker.patch.object(display, 'warning')
+
+    # whitespace-only extra vars parse to an empty mapping with a warning
+    assert load_extra_vars(DataLoader()) == {}
+    assert load_extra_vars(DataLoader()) == {}
+
+    # the warning must fire exactly once, not once per call
+    assert mock_warning.call_count == 1
+
+
+@pytest.mark.parametrize('extra_vars', (
+    'bad var as string',  # free-form data only, no k=v at all
+    r'a\=b',  # only escaped equals, so nothing can be split into k=v
+), ids=(
+    'free-form',
+    'escaped-equals',
+))
+@pytest.mark.usefixtures('_extra_vars_cache')
+def test_load_extra_vars_invalid_data(extra_vars: str, mocker: pt_mock.MockerFixture) -> None:
+    """Verify extra vars with no usable k=v data are rejected instead of creating a _raw_params variable."""
+    mocker.patch.object(context, 'CLIARGS', CLIArgs({'extra_vars': [extra_vars]}))
+
+    with pytest.raises(AnsibleOptionsError, match=r'^Invalid extra vars data supplied: ') as error:
+        load_extra_vars(DataLoader())
+
+    # the error must tell the user which formats are actually usable
+    help_text = error.value._help_text
+    assert help_text is not None
+    assert 'key=value' in help_text
+    assert 'YAML/JSON mapping' in help_text
+
+
+@pytest.mark.parametrize('extra_vars, expected', (
+    ('_raw_params=explicit', dict(_raw_params='explicit')),
+    ('valid=var _raw_params=explicit', dict(valid='var', _raw_params='explicit')),
+    ('_raw_params="quoted value"', dict(_raw_params='quoted value')),
+), ids=(
+    'only-reserved-name',
+    'along-other-data',
+    'quoted-value',
+))
+@pytest.mark.usefixtures('_extra_vars_cache')
+def test_load_extra_vars_explicit_reserved_name(
+    extra_vars: str, expected: dict[str, t.Any], mocker: pt_mock.MockerFixture
+) -> None:
+    """Verify '_raw_params' is usable as a variable name when it is assigned explicitly, it is only reserved for free-form data."""
+    mocker.patch.object(context, 'CLIARGS', CLIArgs({'extra_vars': [extra_vars]}))
+    mock_warning = mocker.patch.object(display, 'warning')
+
+    assert load_extra_vars(DataLoader()) == expected
+
+    assert mock_warning.call_count == 0
+
+
+@pytest.mark.parametrize('extra_vars', (
+    '_raw_params=explicit junk',  # free-form data with no other usable data
+    'valid=var _raw_params=explicit junk',  # free-form data alongside usable data
+), ids=(
+    'no-other-data',
+    'with-other-data',
+))
+@pytest.mark.usefixtures('_extra_vars_cache')
+def test_load_extra_vars_ambiguous_reserved_name(extra_vars: str, mocker: pt_mock.MockerFixture) -> None:
+    """Verify extra vars where free-form data replaces an explicitly assigned '_raw_params' value are rejected as ambiguous."""
+    mocker.patch.object(context, 'CLIARGS', CLIArgs({'extra_vars': [extra_vars]}))
+
+    with pytest.raises(AnsibleOptionsError, match=r'^Invalid extra vars data supplied: '):
+        load_extra_vars(DataLoader())
+
+
+@pytest.mark.parametrize('extra_vars, expected', (
+    ('valid=var', dict(valid='var')),
+    ('{"valid": "var"}', dict(valid='var')),
+    ('  {"valid": "var"}  ', dict(valid='var')),  # surrounding whitespace must not hide the option type
+    ('', dict()),  # an empty option is not data, so it is not even warned about
+), ids=(
+    'key-value',
+    'yaml',
+    'padded-yaml',
+    'empty',
+))
+@pytest.mark.usefixtures('_extra_vars_cache')
+def test_load_extra_vars_valid_data(extra_vars: str, expected: dict[str, t.Any], mocker: pt_mock.MockerFixture) -> None:
+    """Verify valid extra vars are used without any warning, which would only be noise."""
+    mocker.patch.object(context, 'CLIARGS', CLIArgs({'extra_vars': [extra_vars]}))
+    mock_warning = mocker.patch.object(display, 'warning')
+
+    assert load_extra_vars(DataLoader()) == expected
+
+    assert mock_warning.call_count == 0
+
+
+@pytest.mark.usefixtures('_extra_vars_cache')
+def test_load_extra_vars_partially_invalid_data(mocker: pt_mock.MockerFixture) -> None:
+    """Verify unparsable extra vars data is warned about and dropped, while the parseable data is still used."""
+    mocker.patch.object(context, 'CLIARGS', CLIArgs({'extra_vars': ['valid=var inkvalidstring']}))
+    mock_warning = mocker.patch.object(display, 'warning')
+
+    assert load_extra_vars(DataLoader()) == dict(valid='var')
+
+    mock_warning.assert_called_once_with("Ignoring unparsable data: 'inkvalidstring'")
+
+
+@pytest.mark.usefixtures('_extra_vars_cache')
+def test_load_extra_vars_whitespace_only(mocker: pt_mock.MockerFixture) -> None:
+    """Verify whitespace-only extra vars are warned about instead of being treated as an error."""
+    mocker.patch.object(context, 'CLIARGS', CLIArgs({'extra_vars': [' ']}))
+    mock_warning = mocker.patch.object(display, 'warning')
+
+    assert load_extra_vars(DataLoader()) == {}
+
+    mock_warning.assert_called_once_with("Ignoring empty extra vars: ' '")
