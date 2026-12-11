@@ -42,7 +42,6 @@ import getpass
 import os
 import pty
 import selectors
-import shlex
 import shutil
 import subprocess
 import termios
@@ -59,10 +58,16 @@ from ansible.utils.path import unfrackpath
 display = Display()
 
 
+# TIOCSCTTY is not available on every platform; without it the PTY is only used as stdin, as before.
+_CAN_SET_CONTROLLING_TTY = hasattr(termios, 'TIOCSCTTY')
+
+
 def _set_controlling_tty() -> None:
-    """Attach stdin (the allocated PTY secondary) as the child session's controlling terminal."""
-    if hasattr(termios, 'TIOCSCTTY'):
+    """Attach stdin (the allocated PTY secondary) as the child session's controlling terminal, on a best-effort basis."""
+    try:
         fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    except OSError:
+        pass  # the command still runs with the PTY as stdin, which is the behavior without a controlling terminal
 
 
 class Connection(ConnectionBase):
@@ -127,11 +132,9 @@ class Connection(ConnectionBase):
             except OSError as ex:
                 display.debug(f"Unable to open pty: {ex}")
             else:
-                if not self._become_reads_password_from_stdin():
-                    # Start a new session and set the PTY secondary as its controlling terminal so
-                    # privilege escalation tools that require /dev/tty (such as doas) use this PTY.
-                    # Skip when sudo explicitly reads passwords from stdin (-S/--stdin), where
-                    # attaching a controlling terminal triggers sudo's TTY/use_pty job-control path.
+                if _CAN_SET_CONTROLLING_TTY and getattr(self.become, 'require_tty', False):
+                    # Become plugins that declare `require_tty` may open /dev/tty directly (such as doas), so start a
+                    # new session with the PTY secondary as its controlling terminal.
                     popen_kwargs['start_new_session'] = True
                     popen_kwargs['preexec_fn'] = _set_controlling_tty
 
@@ -175,19 +178,6 @@ class Connection(ConnectionBase):
 
         display.debug("done with local.exec_command()")
         return p.returncode, stdout, stderr
-
-    def _become_reads_password_from_stdin(self) -> bool:
-        """Return True when become explicitly reads passwords from stdin (e.g. sudo -S/--stdin)."""
-        if not self.become or getattr(self.become, 'name', None) != 'sudo':
-            return False
-        try:
-            flags = self.become.get_option('become_flags') or ''
-        except KeyError:
-            return False
-        for flag in shlex.split(to_text(flags)):
-            if flag in ('-S', '--stdin') or (flag.startswith('-') and not flag.startswith('--') and 'S' in flag[1:]):
-                return True
-        return False
 
     def _ensure_become_success(self, p: subprocess.Popen, pty_primary: int | None, sudoable: bool) -> tuple[bytes, bytes]:
         """

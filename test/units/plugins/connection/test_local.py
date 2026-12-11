@@ -36,6 +36,7 @@ from ansible.plugins.loader import connection_loader
 
 class _DummyBecome(BecomeBase):
     name = 'dummy_tty'
+    require_tty = True
 
     def __init__(self, prompt: str, password: str) -> None:
         super().__init__()
@@ -226,34 +227,43 @@ class TestLocalConnectionClass(unittest.TestCase):
 
         self.assertEqual(set(closed), {101, 102})
 
-    def test_exec_command_skips_controlling_tty_for_sudo_stdin(self):
-        """sudo with -S/--stdin reads from stdin and should not attach a controlling terminal."""
-        class _SudoBecome(_DummyBecome):
-            name = 'sudo'
+    def _popen_kwargs(self, become, can_set_ctty=True):
+        conn = _make_connection(become=become, pipelining=False, timeout=2)
 
-            def __init__(self, flags):
-                super().__init__(prompt='[sudo] password:', password='secret')
-                self._flags = flags
+        with (
+            mock.patch('ansible.plugins.connection.local.pty.openpty', return_value=(101, 102)),
+            mock.patch('ansible.plugins.connection.local.os.close'),
+            mock.patch('ansible.plugins.connection.local._CAN_SET_CONTROLLING_TTY', can_set_ctty),
+            mock.patch('ansible.plugins.connection.local.subprocess.Popen', side_effect=OSError('stop')) as popen_mock,
+            self.assertRaises(OSError),
+        ):
+            conn.exec_command('true', sudoable=True)
 
-            def get_option(self, option, hostvars=None, playcontext=None):
-                if option == 'become_flags':
-                    return self._flags
-                return super().get_option(option, hostvars=hostvars, playcontext=playcontext)
+        return popen_mock.call_args.kwargs
 
-        for flags, expect_ctty in (('-H -S', False), ('--stdin', False), ('-HS', False), ('-H', True)):
-            conn = _make_connection(become=_SudoBecome(flags), pipelining=False, timeout=2)
+    def test_exec_command_controlling_tty_only_when_become_requires_tty(self):
+        """The controlling terminal is attached based on the become plugin's `require_tty` property."""
+        for require_tty in (True, False):
+            become = _DummyBecome(prompt='[sudo] password:', password='secret')
+            become.require_tty = require_tty
 
-            with (
-                mock.patch('ansible.plugins.connection.local.pty.openpty', return_value=(101, 102)),
-                mock.patch('ansible.plugins.connection.local.os.close'),
-                mock.patch('ansible.plugins.connection.local.subprocess.Popen', side_effect=OSError('stop')) as popen_mock,
-                self.assertRaises(OSError),
-            ):
-                conn.exec_command('true', sudoable=True)
+            kwargs = self._popen_kwargs(become)
 
-            captured = popen_mock.call_args.kwargs
-            self.assertEqual('preexec_fn' in captured, expect_ctty, f'flags={flags!r}')
-            self.assertEqual(bool(captured.get('start_new_session')), expect_ctty, f'flags={flags!r}')
+            self.assertEqual('preexec_fn' in kwargs, require_tty)
+            self.assertEqual(bool(kwargs.get('start_new_session')), require_tty)
+
+    def test_exec_command_without_tiocsctty_support_uses_pty_as_stdin_only(self):
+        """Platforms without TIOCSCTTY keep the previous behavior."""
+        become = _DummyBecome(prompt='doas password:', password='secret')
+
+        kwargs = self._popen_kwargs(become, can_set_ctty=False)
+
+        self.assertNotIn('preexec_fn', kwargs)
+        self.assertNotIn('start_new_session', kwargs)
+
+    def test_set_controlling_tty_ignores_ioctl_failure(self):
+        with mock.patch('ansible.plugins.connection.local.fcntl.ioctl', side_effect=OSError(errno.EPERM, 'denied')):
+            local._set_controlling_tty()
 
     def test_exec_command_become_dev_tty_without_parent_ctty(self):
         """Works when the worker process itself has no controlling terminal (setsid)."""
@@ -265,6 +275,7 @@ class TestLocalConnectionClass(unittest.TestCase):
             "from ansible.plugins.loader import connection_loader\n"
             "class DummyBecome(BecomeBase):\n"
             "    name = 'dummy_tty'\n"
+            "    require_tty = True\n"
             "    def __init__(self):\n"
             "        super().__init__()\n"
             "        self.prompt = 'doas (user@host) password:'\n"

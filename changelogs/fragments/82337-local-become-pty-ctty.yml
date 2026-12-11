@@ -1,2 +1,2 @@
 bugfixes:
-  - local connection - Attach the allocated become PTY as the child session's controlling terminal and monitor it for password prompts, fixing privilege escalation tools such as ``doas`` that prompt via ``/dev/tty`` (https://github.com/ansible/ansible/issues/82337).
+  - local connection - Attach the allocated become PTY as the child session's controlling terminal and monitor it for password prompts when the become plugin sets ``require_tty``, fixing privilege escalation tools such as ``doas`` that prompt via ``/dev/tty`` (https://github.com/ansible/ansible/issues/82337).
