@@ -1,5 +1,4 @@
 bugfixes:
   - >-
-    ``ansible-galaxy`` - retry a Galaxy request that failed with a retryable error when the response cache is enabled,
-    instead of failing with ``Missing expected 'results' in ansible-galaxy cache``
+    ``ansible-galaxy`` - initialize the in-memory ansible-galaxy server cache with required fields. An API error when initializing the cache no longer prevents further API calls with the error or warning ``Missing expected 'results' in ansible-galaxy cache``
     (https://github.com/ansible/ansible/issues/88049).
