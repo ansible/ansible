@@ -386,6 +386,7 @@ class GalaxyAPI:
                     'expires': expires.strftime(iso_datetime_format),
                     'paginated': False,
                 }
+                server_cache.pop(cache_key, None)
 
         headers = headers or {}
         self._add_auth_token(headers, url, required=auth_required)
