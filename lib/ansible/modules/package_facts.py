@@ -433,8 +433,8 @@ class APK(CLIMgr):
 
     def list_installed(self) -> list[dict[str, str]]:
         cmd = [self._cli, 'query', '--installed', '--fields', 'name,version', '--format', 'json', '*']
-        rc, out, err = module.run_command(cmd, handle_exceptions=False)
-        if rc == 0:
+        query_rc, out, query_err = module.run_command(cmd, handle_exceptions=False)
+        if query_rc == 0:
             packages = []
             for package in json.loads(out):
                 raw_version = package.get('version', '')
@@ -447,7 +447,10 @@ class APK(CLIMgr):
         # ``apk query`` needs apk-tools 3 (Alpine 3.23+), older releases only know ``apk info -v``
         rc, out, err = module.run_command([self._cli, 'info', '-v'], handle_exceptions=False)
         if rc != 0:
-            raise Exception(f"Unable to list packages rc={rc} : {err}")
+            raise Exception(
+                f"Unable to list packages, 'apk query' failed rc={query_rc} : {query_err}, "
+                f"'apk info -v' failed rc={rc} : {err}"
+            )
         return [self._parse_info_line(line) for line in out.splitlines()]
 
     @staticmethod

@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from ansible.module_utils.basic import AnsibleModule
 from ansible.modules import package_facts
 
 APK3_QUERY = json.dumps([
@@ -22,8 +23,9 @@ def run_apk(mocker, query, info=None):
     def run_command(cmd, **kwargs):
         return results[cmd[1]]
 
-    module = mocker.patch.object(package_facts, 'module', create=True)
+    module = mocker.MagicMock(spec=AnsibleModule)
     module.run_command.side_effect = run_command
+    mocker.patch.object(package_facts, 'module', module, create=True)
 
     apk = package_facts.APK()
     apk._cli = '/sbin/apk'
@@ -67,9 +69,16 @@ def test_apk_info_is_used_when_query_is_not_supported(mocker):
 
 
 def test_apk_fails_when_neither_command_works(mocker):
-    with pytest.raises(Exception, match='Unable to list packages rc=1'):
-        apk, _module = run_apk(mocker, (1, '', 'unrecognized option'), (1, '', 'broken database'))
+    apk, module = run_apk(mocker, (2, '', 'unrecognized option'), (3, '', 'broken database'))
+
+    with pytest.raises(Exception) as exc:
         apk.list_installed()
+
+    assert [c.args[0][1] for c in module.run_command.call_args_list] == ['query', 'info']
+    assert str(exc.value) == (
+        "Unable to list packages, 'apk query' failed rc=2 : unrecognized option, "
+        "'apk info -v' failed rc=3 : broken database"
+    )
 
 
 @pytest.mark.parametrize('line, expected', [
