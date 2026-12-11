@@ -1,0 +1,2 @@
+bugfixes:
+  - git - use the requested repository to calculate check mode results and preserve the checkout's remote URL when displaying a diff (https://github.com/ansible/ansible/issues/76221).
