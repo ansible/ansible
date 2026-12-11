@@ -1,0 +1,276 @@
+- name: setup backup test
+  vars:
+    timestamp: '\d{4}-\d{2}-\d{2}@\d{2}:\d{2}:\d{2}' #212692.2025-04-03@13:05:06
+  block:
+    - name: make test tempfile
+      tempfile:
+        prefix: a_b_
+        path: '{{output_dir}}'
+      register: tempfile
+
+    - name: create initial file
+      copy: content='init' dest={{dest}}
+
+    - name: test no backup
+      vars:
+        now: 1
+      block:
+      - name: force change, no backup
+        template:
+          src: backmeup.j2
+          dest: "{{dest}}"
+          backup: no
+        register: first
+
+      - name: find backup
+        find:
+          file_type: file
+          use_regex: true
+          paths: '{{output_dir}}'
+          patterns: ['{{bbasename}}\.\d+\.{{timestamp}}~']
+        register: backup
+
+      - name: No backup was created
+        assert:
+          that:
+            - not first.backup_file|default('')|basename|regex_search(bbasename + '.*\.\d+.' + timestamp + '~')
+            - backup['files']|length == 0
+
+    - name: test default backup ('{basename}.{pid}.{timestamp}~')
+      vars:
+        now: 2
+      block:
+      - name: force change/backup
+        template:
+          src: backmeup.j2
+          dest: "{{dest}}"
+          backup: True
+        register: second
+
+      - name: find backup
+        find:
+          file_type: file
+          use_regex: true
+          paths: '{{output_dir}}'
+          patterns: ['{{bbasename}}\.\d+\.{{timestamp}}~']
+        register: backup
+
+      - name: Backup matching default template
+        assert:
+          that:
+            - second.backup_file|basename|regex_search(bbasename + '.*\.\d+.' + timestamp + '~') is not none
+            - backup['files']|length > 0
+
+    - name: test custom backup
+      vars:
+        now: 3
+        ansible_backup_file_name_template: '{timestamp}.{pid}.{basename}~'
+      block:
+      - name: force change/backup for custom
+        template:
+          src: backmeup.j2
+          dest: "{{dest}}"
+          backup: yes
+        register: third
+
+      - name: find backup
+        find:
+          file_type: file
+          use_regex: true
+          paths: '{{output_dir}}'
+          patterns: ['{{timestamp}}\.\d+\.{{bbasename}}~']
+        register: custom
+
+      - name: Backup matching default template
+        assert:
+          that:
+            - third.backup_file|basename|regex_search(timestamp + '.*\.\d+.' + bbasename + '~') is not none
+            - custom['files']|length > 0
+
+    - name: test bad template detection
+      vars:
+        ansible_backup_file_name_template: '{{item}}'
+        now: 4 + {{loop_index}}
+        badones:
+          - '{basename}~'
+          - !unsafe '{{basename}}.{pid}~'
+          - '{../basename}.{pid}~'
+          - '{pid}.{timestamp}~'
+
+      block:
+      - name: force change/backup for invalid
+        template:
+          src: backmeup.j2
+          dest: "{{dest}}"
+          backup: yes
+        register: baddies
+        loop_control:
+          index_var: loop_index
+        loop: '{{ badones }}'
+
+      - name: find backup ignored baddies
+        find:
+          file_type: file
+          use_regex: true
+          paths: '{{output_dir}}'
+          patterns: ['{{bbasename}}\.\d+\.{{timestamp}}~']
+        register: ignored
+
+      - name: ensure bad backups templates were ignored
+        assert:
+          that:
+            - ignored['files']|length > 0
+
+      - name: ensure bad backups were ignored
+        assert:
+          that:
+            - item.backup_file|basename|regex_search(bbasename + '.*\.\d+.' + timestamp + '~') is not none
+        loop: '{{baddies.results}}'
+
+    - name: test stripname and extension variables
+      vars:
+        now: 10
+        ansible_backup_file_name_template: 'snap-{stripname}{extension}-{pid}~'
+      block:
+      - name: create initial file with extension
+        copy:
+          content: 'init2'
+          dest: "{{dest2}}"
+
+      - name: force change/backup for stripname and extension
+        template:
+          src: backmeup.j2
+          dest: "{{dest2}}"
+          backup: yes
+        register: sname
+
+      - name: find stripname/extension backups
+        find:
+          file_type: file
+          use_regex: true
+          paths: '{{output_dir}}'
+          patterns: ['snap-backed\.up\.conf-\d+~']
+        register: snapfiles
+
+      - name: ensure backup matches stripname/extension template
+        assert:
+          that:
+            - sname.backup_file|basename|regex_search('^snap-backed\.up\.conf-\d+~$') is not none
+            - snapfiles['files']|length > 0
+
+    - name: test uniqueness of successive backups
+      block:
+      - name: first change/backup
+        vars:
+          now: 20
+        template:
+          src: backmeup.j2
+          dest: "{{dest}}"
+          backup: yes
+        register: uniq1
+
+      - name: second change/backup in rapid succession
+        vars:
+          now: 21
+        template:
+          src: backmeup.j2
+          dest: "{{dest}}"
+          backup: yes
+        register: uniq2
+
+      - name: ensure backup names are unique
+        assert:
+          that:
+            - uniq1.backup_file is defined
+            - uniq2.backup_file is defined
+            - uniq1.backup_file != uniq2.backup_file
+
+    - name: test check mode does not create backups
+      vars:
+        now: 30
+      block:
+      - name: find backups before check mode run
+        find:
+          paths: '{{output_dir}}'
+          patterns: '*~'
+          file_type: file
+        register: before_cm
+
+      - name: force change in check mode
+        check_mode: true
+        template:
+          src: backmeup.j2
+          dest: "{{dest}}"
+          backup: yes
+        register: cm
+
+      - name: find backups after check mode run
+        find:
+          paths: '{{output_dir}}'
+          patterns: '*~'
+          file_type: file
+        register: after_cm
+
+      - name: ensure check mode did not create backups
+        assert:
+          that:
+            - cm is changed
+            - "'backup_file' not in cm"
+            - after_cm['files']|length == before_cm['files']|length
+
+    - name: test no change means no backup
+      vars:
+        now: 40
+      block:
+      - name: apply content
+        template:
+          src: backmeup.j2
+          dest: "{{dest}}"
+          backup: yes
+        register: nc1
+
+      - name: apply same content again
+        template:
+          src: backmeup.j2
+          dest: "{{dest}}"
+          backup: yes
+        register: nc2
+
+      - name: ensure no backup on no change
+        assert:
+          that:
+            - nc2 is not changed
+            - "'backup_file' not in nc2"
+
+    - name: test lineinfile backup consumer
+      block:
+      - name: create initial line file
+        copy:
+          content: "line0\n"
+          dest: "{{lidest}}"
+
+      - name: change line with backup
+        lineinfile:
+          path: "{{lidest}}"
+          line: "line1"
+          backup: yes
+        register: li
+
+      - name: ensure lineinfile backup uses default naming
+        assert:
+          that:
+            - li.backup|basename|regex_search('^lines\.txt\.\d+\.\d{4}-\d{2}-\d{2}@\d{2}:\d{2}:\d{2}~$') is not none
+
+  always:
+    - name: find all created backups
+      find:
+        paths: '{{output_dir}}'
+        patterns: '*~'
+        file_type: file
+      register: allbackups
+
+    - name: cleanup
+      file:
+        path: "{{item}}"
+        state: absent
+      loop: "{{myfiles}}"

@@ -1,0 +1,9 @@
+bbasename: "{{dest|basename}}"
+dest: "{{ tempfile['path'] }}"
+dest2: "{{ output_dir }}/backed.up.conf"
+lidest: "{{ output_dir }}/lines.txt"
+# allbackups (registered in the always block) finds every backup file created by
+# the test, the map extracts the path from each find result dict
+myfiles: "{{ [dest, dest2, lidest] + (allbackups.files | map(attribute='path') | list) }}"
+#now: "{{lookup('pipe', 'date')}}"
+output_dir: "{{lookup('env', 'OUTPUT_DIR')|default('/var/tmp')}}"
