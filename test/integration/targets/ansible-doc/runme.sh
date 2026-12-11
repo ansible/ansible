@@ -47,6 +47,14 @@ current_out="$(ansible-doc --playbook-dir ./ testns.testcol.fakemodule | sed '1 
 expected_out="$(sed '1 s/\(^> MODULE testns\.testcol\.fakemodule\).*(.*)$/\1/' fakemodule.output)"
 test "$current_out" == "$expected_out"
 
+for plugin in module:fakemodule.fakemodule lookup:noop.noop filter:grouped.noop test:test_test.yolo; do
+    plugin_type="${plugin%%:*}"
+    plugin_name="testns.testcol.${plugin#*:}"
+    echo "reject an extra FQCN component in ${plugin_type} name ${plugin_name}"
+    current_out="$(ansible-doc --playbook-dir ./ -t "$plugin_type" "$plugin_name" 2>&1)"
+    echo "$current_out" | grep "${GREP_OPTS[@]}" -F "$plugin_name was not found"
+done
+
 echo "test randommodule docs from collection"
 # we use sed to strip the plugin path from the first line, and fix-urls.py to unbreak and replace URLs from stable-X branches
 current_out="$(ansible-doc --playbook-dir ./ testns.testcol.randommodule | sed '1 s/\(^> MODULE testns\.testcol\.randommodule\).*(.*)$/\1/' | python fix-urls.py)"
