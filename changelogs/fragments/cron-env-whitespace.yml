@@ -1,0 +1,2 @@
+bugfixes:
+  - cron - recognize environment variable assignments with leading whitespace or spaces/tabs around ``=`` when finding, updating, removing, and listing ``env`` entries.

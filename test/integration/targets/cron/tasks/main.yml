@@ -424,3 +424,68 @@
       cron:
         name: test bad executable cron task
         state: absent
+
+- name: Update and remove env assignments with surrounding whitespace
+  when: ansible_facts["distribution"] != "Alpine"
+  block:
+    - name: Create cron_file with spaced env assignment
+      copy:
+        dest: /etc/cron.d/cron_env_whitespace
+        content: |
+          PATH = "/old/bin"
+          * * * * * root /usr/bin/true
+
+    - name: Update spaced env assignment
+      cron:
+        cron_file: cron_env_whitespace
+        name: PATH
+        job: /new/bin
+        user: root
+        env: true
+        state: present
+      register: update_spaced_env
+
+    - name: Read cron_file after updating spaced env assignment
+      slurp:
+        src: /etc/cron.d/cron_env_whitespace
+      register: spaced_env_after_update
+
+    - name: Verify spaced env assignment was replaced without duplicating
+      assert:
+        that:
+          - update_spaced_env is changed
+          - "'PATH=\"/new/bin\"' in (spaced_env_after_update.content | b64decode).splitlines()"
+          - "'PATH = \"/old/bin\"' not in (spaced_env_after_update.content | b64decode).splitlines()"
+          - "update_spaced_env.envs == ['PATH']"
+
+    - name: Create cron_file with tab-indented env assignment
+      copy:
+        dest: /etc/cron.d/cron_env_whitespace
+        content: "\tPATH\t= \"/old/bin\"\n* * * * * root /usr/bin/true\n"
+
+    - name: Remove tab-indented env assignment
+      cron:
+        cron_file: cron_env_whitespace
+        name: PATH
+        user: root
+        env: true
+        state: absent
+      register: remove_tabbed_env
+
+    - name: Read cron_file after removing tab-indented env assignment
+      slurp:
+        src: /etc/cron.d/cron_env_whitespace
+      register: tabbed_env_after_remove
+
+    - name: Verify tab-indented env assignment was removed
+      assert:
+        that:
+          - remove_tabbed_env is changed
+          - "(tabbed_env_after_remove.content | b64decode).splitlines() == ['* * * * * root /usr/bin/true']"
+          - "remove_tabbed_env.envs == []"
+
+  always:
+    - name: Clean up cron_env_whitespace file
+      file:
+        path: /etc/cron.d/cron_env_whitespace
+        state: absent

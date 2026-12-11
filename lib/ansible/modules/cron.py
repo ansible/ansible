@@ -445,9 +445,12 @@ class CronTab:
 
         return []
 
+    _env_assignment = re.compile(r"^[ \t]*([^#=\s]+)[ \t]*=")
+
     def find_env(self, name):
         for index, l in enumerate(self.lines):
-            if re.match(r'^%s=' % name, l):
+            match = self._env_assignment.match(l)
+            if match and match.group(1) == name:
                 return [index, l]
 
         return []
@@ -482,8 +485,9 @@ class CronTab:
         envnames = []
 
         for l in self.lines:
-            if re.match(r'^\S+=', l):
-                envnames.append(l.split('=')[0])
+            match = self._env_assignment.match(l)
+            if match:
+                envnames.append(match.group(1))
 
         return envnames
 
@@ -511,7 +515,8 @@ class CronTab:
         newlines = []
 
         for l in self.lines:
-            if re.match(r'^%s=' % name, l):
+            match = self._env_assignment.match(l)
+            if match and match.group(1) == name:
                 addenvfunction(newlines, decl)
             else:
                 newlines.append(l)
