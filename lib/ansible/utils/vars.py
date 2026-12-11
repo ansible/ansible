@@ -30,6 +30,7 @@ from ansible import context
 from ansible._internal import _json
 from ansible._internal._templating import _jinja_bits
 from ansible.errors import AnsibleError, AnsibleOptionsError
+from ansible.module_utils._internal._datatag import AnsibleTagHelper
 from ansible.module_utils.datatag import native_type_name
 from ansible.module_utils.common.text.converters import to_native, to_text
 from ansible.parsing.splitter import parse_kv, split_args
@@ -209,8 +210,8 @@ def load_extra_vars(loader: DataLoader) -> dict[str, t.Any]:
             if original_opt is None:
                 continue
 
-            # surrounding whitespace is never part of the data
-            extra_vars_opt = original_opt.strip()
+            # surrounding whitespace is never part of the data, preserve tags though
+            extra_vars_opt = AnsibleTagHelper.tag_copy(original_opt, original_opt.strip())
 
             if not extra_vars_opt:
                 if original_opt:
