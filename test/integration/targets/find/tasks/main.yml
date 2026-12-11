@@ -54,6 +54,21 @@
       - e/f/g/7.img
       - e/f/g/h/8.ogg
 
+- name: Limit total matches across multiple search roots
+  ansible.builtin.find:
+    paths:
+      - "{{ remote_tmp_dir_test }}/a"
+      - "{{ remote_tmp_dir_test }}/e"
+    limit: 1
+  register: find_limit_multiple_roots
+
+- name: Validate the global match limit
+  ansible.builtin.assert:
+    that:
+      - find_limit_multiple_roots.matched == 1
+      - find_limit_multiple_roots.files | length == 1
+      - find_limit_multiple_roots.files[0].path == remote_tmp_dir_test + '/a/1.txt'
+
 - name: find the directories
   find:
       paths: "{{ remote_tmp_dir_test }}"
