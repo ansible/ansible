@@ -1197,6 +1197,39 @@ def test_cache_flaky_pagination(cache_dir, monkeypatch):
     assert cached_versions == actual_versions
 
 
+def test_cache_retryable_error_is_retried(cache_dir, monkeypatch):
+
+    responses = get_collection_versions()
+    cache_file = os.path.join(cache_dir, 'api.json')
+
+    api = get_test_galaxy_api('https://galaxy.server.com/api/', 'v3', no_cache=False)
+
+    mock_open = MagicMock(
+        side_effect=[
+            StringIO(to_text(json.dumps(responses[0]))),
+            urllib.error.HTTPError(responses[0]['versions_url'], 502, 'Bad Gateway', {}, StringIO()),
+        ] + [
+            StringIO(to_text(json.dumps(r)))
+            for r in responses[1:]
+        ]
+    )
+    monkeypatch.setattr(galaxy_api, 'open_url', mock_open)
+    monkeypatch.setattr(time, 'sleep', MagicMock())
+
+    actual_versions = api.get_collection_versions('namespace', 'collection')
+    assert actual_versions == [u'1.0.0', u'1.0.1', u'1.0.2', u'1.0.3', u'1.0.4', u'1.0.5']
+    assert mock_open.call_count == len(responses) + 1
+
+    with open(cache_file) as fd:
+        final_cache = json.loads(fd.read())
+
+    cached_server = final_cache['galaxy.server.com:']
+    cached_collection = cached_server['/api/v3/collections/namespace/collection/versions/']
+    cached_versions = [r['version'] for r in cached_collection['results']]
+
+    assert cached_versions == actual_versions
+
+
 def test_world_writable_cache(cache_dir, monkeypatch):
     mock_warning = MagicMock()
     monkeypatch.setattr(Display, 'warning', mock_warning)

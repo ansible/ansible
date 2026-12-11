@@ -1,0 +1,5 @@
+bugfixes:
+  - >-
+    ``ansible-galaxy`` - retry a Galaxy request that failed with a retryable error when the response cache is enabled,
+    instead of failing with ``Missing expected 'results' in ansible-galaxy cache``
+    (https://github.com/ansible/ansible/issues/88049).
