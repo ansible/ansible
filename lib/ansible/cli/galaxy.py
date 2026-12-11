@@ -789,10 +789,12 @@ class GalaxyCLI(CLI):
                 if "name" not in role and "src" not in role:
                     raise AnsibleError("Must specify name or src for role")
                 display_role = role.copy()
-                if "src" in display_role:
-                    display_role["src"] = mask_url(display_role["src"])
-                if "name" in display_role:
-                    display_role["name"] = mask_url(display_role["name"])
+                for key in ("src", "name"):
+                    if key in display_role:
+                        try:
+                            display_role[key] = mask_url(display_role[key])
+                        except ValueError:
+                            display_role[key] = "****"
                 display.vvv(f"found role {display_role} in yaml file")
                 return [GalaxyRole(self.galaxy, self.lazy_role_api, **role)]
             else:
@@ -1473,7 +1475,10 @@ class GalaxyCLI(CLI):
         force = context.CLIARGS['force'] or force_deps
 
         for role in requirements:
-            role_name = mask_url(role.name)
+            try:
+                role_name = mask_url(role.name)
+            except ValueError:
+                role_name = "****"
             # only process roles in roles files when names matches if given
             if role_file and context.CLIARGS['args'] and role.name not in context.CLIARGS['args']:
                 display.vvv(f'Skipping role {role_name}')

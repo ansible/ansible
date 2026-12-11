@@ -224,7 +224,12 @@ class GalaxyRole(object):
             else:
                 archive_url = self.src
 
-            display.display(f"- downloading role from {mask_url(archive_url)}")
+            try:
+                masked_url = mask_url(archive_url)
+            except ValueError:
+                masked_url = "****"
+
+            display.display(f"- downloading role from {masked_url}")
 
             try:
                 url_file = open_url(archive_url, validate_certs=self._validate_certs, http_agent=user_agent(), timeout=60)
@@ -254,7 +259,12 @@ class GalaxyRole(object):
             else:
                 role_data = self.api.lookup_role_by_name(self.src)
                 if not role_data:
-                    raise AnsibleError(f"- sorry, {mask_url(self.src)} was not found on {self.api.api_server}.")
+                    try:
+                        masked_src = mask_url(self.src)
+                    except ValueError:
+                        # the src could not be parsed, so credentials in it cannot be located, redact all of it
+                        masked_src = "****"
+                    raise AnsibleError(f"- sorry, {masked_src} was not found on {self.api.api_server}.")
 
                 if role_data.get('role_type') == 'APP':
                     # Container Role
