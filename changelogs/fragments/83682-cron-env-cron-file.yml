@@ -1,0 +1,2 @@
+bugfixes:
+  - cron - allow adding an environment variable with ``cron_file`` without specifying ``user``, since env lines do not include a user (https://github.com/ansible/ansible/issues/83682).

@@ -113,6 +113,63 @@
 - assert:
     that: remove_cron_file is not changed
 
+- name: Add env var to cron_file without specifying a user (#83682)
+  when: ansible_distribution != 'Alpine'
+  block:
+  - name: Add env var to cron file without user
+    cron:
+      cron_file: cron_env_no_user
+      env: yes
+      name: FOO
+      value: bar
+    register: add_env_cron_file_no_user
+
+  - assert:
+      that: add_env_cron_file_no_user is changed
+
+  - name: Add env var to cron file without user again
+    cron:
+      cron_file: cron_env_no_user
+      env: yes
+      name: FOO
+      value: bar
+    register: add_env_cron_file_no_user_again
+
+  - assert:
+      that: add_env_cron_file_no_user_again is not changed
+
+  - name: Read cron_file with env var
+    slurp:
+      src: /etc/cron.d/cron_env_no_user
+    register: cron_env_no_user_file
+
+  - assert:
+      that: "'FOO=\"bar\"' in (cron_env_no_user_file.content | b64decode)"
+
+  - name: Remove env var from cron file without user
+    cron:
+      cron_file: cron_env_no_user
+      env: true
+      name: FOO
+      state: absent
+    register: remove_env_cron_file_no_user
+
+  - assert:
+      that: remove_env_cron_file_no_user is changed
+
+  - name: Add a job to a cron file without user
+    cron:
+      cron_file: cron_job_no_user
+      name: "job without user"
+      job: 'ls'
+    ignore_errors: yes
+    register: add_job_cron_file_no_user
+
+  - assert:
+      that:
+      - add_job_cron_file_no_user is failed
+      - add_job_cron_file_no_user.msg == 'To use cron_file=... parameter you must specify user=... as well'
+
 - name: Non regression test - cron file should not be empty after adding var (#71207)
   when: ansible_distribution != 'Alpine'
   block:
