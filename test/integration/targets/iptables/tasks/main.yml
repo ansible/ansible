@@ -32,7 +32,42 @@
   package:
     name: iptables
     state: present
-    # prevent attempts to upgrade the kernel and install kernel modules for a non-running kernel version
-    exclude: "{{ 'kernel-core' if ansible_distribution == 'RedHat' else omit }}"
+  when: ansible_distribution != 'RedHat'
+
+- name: install dependencies for iptables test, on RHEL
+  dnf:
+    name: iptables
+    state: present
+    install_weak_deps: false  # iptables Recommends kernel-modules-extra, which would pull in modules for the latest kernel, not the running one
+  when: ansible_distribution == 'RedHat'
+
+# RHEL remotes may be running an older kernel than the one provided by the repos,
+# in which case kernel-modules-extra for the running kernel is no longer available.
+# Install it on a best effort basis and skip the tests requiring it when unavailable.
+- name: install kernel modules providing xt_comment for `-m comment` tests, on RHEL
+  dnf:
+    name: kernel-modules-extra-{{ ansible_facts.kernel }}
+    state: present
+    allow_downgrade: true  # in case a newer kernel-modules-extra is already installed, this would install the one we need alongside it
+    exclude:
+      # prevent attempts to upgrade the kernel and install kernel modules for a non-running kernel version
+      - kernel-core
+  when: ansible_distribution == 'RedHat'
+  register: iptables_kernel_modules_extra
+  failed_when: false  # the package for the running kernel may no longer be available
+
+- name: check whether the xt_comment kernel module is available
+  command: modinfo -F name xt_comment
+  register: iptables_xt_comment
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: warn when the xt_comment kernel module is unavailable
+  debug:
+    msg: >-
+      The xt_comment kernel module is not available on this host, skipping the iptables `-m comment` tests.
+      {{ iptables_kernel_modules_extra.failures | default([]) }}
+  when: iptables_xt_comment.rc != 0
 
 - import_tasks: chain_management.yml
