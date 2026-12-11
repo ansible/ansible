@@ -1,0 +1,3 @@
+bugfixes:
+  - internal tasks - the implicit ``flush_handlers`` and ``role_complete`` meta tasks have been adjusted to ignore tags, so tag selection (e.g. ``--skip-tags always``) no longer prevents handlers from being flushed or roles from being marked complete.
+  - role argument spec validation - the validation task of a tagged role now inherits the role's tags when present, defaulting to ``always`` otherwise, so roles that are excluded by tag selection no longer fail validation.
