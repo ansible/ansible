@@ -3,33 +3,34 @@
 
 from __future__ import annotations
 
+import typing as t
 from dataclasses import dataclass
 
 
 @dataclass
 class LinuxData:
     fstab: str
-    fstab_parsed: list[dict[str, str]]
+    fstab_parsed: list[tuple[str, str, str, dict[str, t.Any]]]
     mtab: str
-    mtab_parsed: list[dict[str, str]]
+    mtab_parsed: list[tuple[str, str, str, dict[str, t.Any]]]
     mount: str
-    mount_parsed: list[dict[str, str]]
+    mount_parsed: list[tuple[str, str, str, dict[str, t.Any]]]
 
 
 @dataclass
 class SolarisData:
     vfstab: str
-    vfstab_parsed: list[dict[str, str]]
+    vfstab_parsed: list[tuple[str, str, str, dict[str, t.Any]]]
     mnttab: str
-    mnttab_parsed: list[dict[str, str]]
+    mnttab_parsed: list[tuple[str, str, str, dict[str, t.Any]]]
 
 
 @dataclass
 class AIXData:
     filesystems: str
-    filesystems_parsed: list[dict[str, str | dict[str, str]]]
+    filesystems_parsed: list[tuple[str, str, str, dict[str, t.Any]]]
     mount: str
-    mount_parsed: list[dict[str, str]]
+    mount_parsed: list[tuple[str, str, str, dict[str, t.Any]]]
 
 
 freebsd_fstab = """# Custom /etc/fstab for FreeBSD VM images
@@ -419,7 +420,7 @@ openbsd_fstab = """726d525601651a64.b none swap sw
 726d525601651a64.a / ffs rw 1 1
 726d525601651a64.k /home ffs rw,nodev,nosuid 1 2"""
 
-openbsd_fstab_parsed = [
+openbsd_fstab_parsed: list[tuple[str, str, str, dict[str, t.Any]]] = [
     (
         "/etc/fstab",
         "none",
@@ -509,7 +510,7 @@ solaris_vfstab = """#device         device          mount           FS      fsck
 example1:/usr/local - /usr/local nfs - yes ro
 mailsvr:/var/mail - /var/mail nfs - yes intr,bg"""
 
-solaris_vfstab_parsed = [
+solaris_vfstab_parsed: list[tuple[str, str, str, dict[str, t.Any]]] = [
     (
         "/etc/vfstab",
         "/export/local",

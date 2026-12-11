@@ -21,7 +21,7 @@ class TestAnsibleModuleExitJson:
     """
     Test that various means of calling exitJson and FailJson return the messages they've been given
     """
-    DATA: tuple[tuple[dict[str, t.Any]], ...] = (
+    DATA: tuple[tuple[dict[str, t.Any], dict[str, t.Any]], ...] = (
         ({}, {'invocation': EMPTY_INVOCATION}),
         ({'msg': 'message'}, {'msg': 'message', 'invocation': EMPTY_INVOCATION}),
         ({'msg': 'success', 'changed': True},
