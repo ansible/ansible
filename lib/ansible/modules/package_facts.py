@@ -259,6 +259,9 @@ from ansible.module_utils.common.locale import get_best_parsable_locale
 from ansible.module_utils.facts.packages import CLIMgr, RespawningLibMgr, get_all_pkg_managers
 
 
+module: AnsibleModule
+
+
 ALIASES = {
     'rpm': ['dnf', 'dnf5', 'yum' , 'zypper'],
     'pkg': ['pkg5', 'pkgng'],
@@ -428,16 +431,42 @@ class APK(CLIMgr):
 
     CLI = 'apk'
 
-    def list_installed(self):
+    def list_installed(self) -> list[dict[str, str]]:
         cmd = [self._cli, 'query', '--installed', '--fields', 'name,version', '--format', 'json', '*']
-        rc, out, err = module.run_command(cmd, handle_exceptions=False)
-        if rc != 0:
-            raise Exception(f"Unable to list packages rc={rc} : {err}")
-        return json.loads(out)
+        query_rc, out, query_err = module.run_command(cmd, handle_exceptions=False)
+        if query_rc == 0:
+            packages = []
+            for package in json.loads(out):
+                raw_version = package.get('version', '')
+                version, sep, release = raw_version.rpartition('-')
+                if not sep:
+                    version, release = raw_version, ''
+                packages.append({'name': package.get('name', ''), 'version': version, 'release': release})
+            return packages
 
-    def get_package_details(self, package):
-        version, release = package.get('version', '').rsplit("-", 1)
-        return {'name': package.get('name', ''), 'version': version, 'release': release}
+        # ``apk query`` needs apk-tools 3 (Alpine 3.23+), older releases only know ``apk info -v``
+        rc, out, err = module.run_command([self._cli, 'info', '-v'], handle_exceptions=False)
+        if rc != 0:
+            raise Exception(
+                f"Unable to list packages, 'apk query' failed rc={query_rc} : {query_err}, "
+                f"'apk info -v' failed rc={rc} : {err}"
+            )
+        return [self._parse_info_line(line) for line in out.splitlines()]
+
+    @staticmethod
+    def _parse_info_line(line: str) -> dict[str, str]:
+        # name-version-release, for example musl-1.2.5-r10, as printed by ``apk info -v``
+        match = re.match(r'^(?P<name>.+)-(?P<version>[^-]+)-(?P<release>r\d+)$', line)
+        if match:
+            return match.groupdict()
+        # no release, for example base-files-1683~e94d4f2022 from apk-tools 3
+        name, sep, version = line.rpartition('-')
+        if not sep:
+            return {'name': line, 'version': '', 'release': ''}
+        return {'name': name, 'version': version, 'release': ''}
+
+    def get_package_details(self, package: dict[str, str]) -> dict[str, str]:
+        return package
 
 
 class PKG_INFO(CLIMgr):
