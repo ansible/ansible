@@ -21,6 +21,8 @@ def get_all_pkg_managers():
 
 class PkgMgr(metaclass=ABCMeta):
 
+    requested_manager = None
+
     @abstractmethod
     def is_available(self, handle_exceptions):
         # This method is supposed to return True/False if the package manager is currently installed/usable

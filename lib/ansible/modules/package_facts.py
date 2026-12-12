@@ -338,20 +338,32 @@ class RPM(CLIMgr):
         }
 
     def get_upgrades(self):
-        # The rpm database has no information about available versions,
-        # so a repository aware tool is required to determine pending upgrades.
-        for candidate in self.REPO_MANAGERS:
-            cli_path = module.get_bin_path(candidate, required=False)
-            if cli_path:
-                break
+        # The rpm database has no information about available versions, so a repository aware
+        # tool is required. Prefer the manager requested by the user, then the detected order.
+        if self.requested_manager in self.REPO_MANAGERS:
+            managers = [self.requested_manager] + [mgr for mgr in self.REPO_MANAGERS if mgr != self.requested_manager]
         else:
-            raise Exception('Unable to find a repository aware package manager (dnf, dnf5, yum or zypper)')
+            managers = list(self.REPO_MANAGERS)
 
-        if candidate in ('dnf', 'dnf5'):
-            return self._dnf_upgradable(cli_path)
-        if candidate == 'zypper':
-            return self._zypper_upgradable(cli_path)
-        return self._yum_upgradable(cli_path)
+        errors = []
+        for candidate in managers:
+            cli_path = module.get_bin_path(candidate, required=False)
+            if not cli_path:
+                continue
+
+            try:
+                if candidate in ('dnf', 'dnf5'):
+                    return self._dnf_upgradable(cli_path)
+                if candidate == 'zypper':
+                    return self._zypper_upgradable(cli_path)
+                return self._yum_upgradable(cli_path)
+            except Exception as e:
+                errors.append(f'{candidate}: {to_native(e)}')
+
+        if errors:
+            raise Exception('Unable to query pending upgrades: %s' % '; '.join(errors))
+
+        raise Exception('Unable to find a repository aware package manager (dnf, dnf5, yum or zypper)')
 
     @staticmethod
     def _dnf_upgradable(cli_path):
@@ -688,6 +700,9 @@ def main():
         if strategy == 'first' and found:
             break
 
+        # keep the manager requested by the user, aliases are resolved to their implementation below
+        requested_pkgmgr = pkgmgr
+
         # substitute aliases for aliased
         for aliased in ALIASES.keys():
             if pkgmgr in ALIASES[aliased]:
@@ -701,6 +716,7 @@ def main():
         seen.add(pkgmgr)
 
         manager = PKG_MANAGERS[pkgmgr]()
+        manager.requested_manager = requested_pkgmgr
         try:
             packages_found = {}
             if manager.is_available(handle_exceptions=False):
