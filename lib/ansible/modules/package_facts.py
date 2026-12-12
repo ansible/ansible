@@ -51,10 +51,10 @@ options:
   upgrades:
     description:
       - Add pending upgrade information to each package entry in C(ansible_facts.packages).
-      - When enabled, the C(available_version) key is added to each package entry.
-      - Upgrade detection is not supported for all package managers, those that lack support will 
+      - When enabled, the C(available_version) key is added to each package entry that has a pending upgrade.
+      - Upgrade detection is not supported for all package managers, those that lack support will
         omit the key and issue a warning.
-      - This option does not refresh the package manager repo data. For the latests data
+      - This option does not refresh the package manager repo data. For the latest data
         refresh the repo information beforehand (for example with C(apt-get update)
         or C(dnf makecache)).
     type: bool
@@ -138,10 +138,9 @@ ansible_facts:
           description:
             - The version available for upgrade, as reported by the package manager.
             - For RPM based managers this can include the epoch and release as C(epoch:version-release).
-            - C(null) when the package has no pending upgrade.
-            - Only present when O(upgrades=true) and the package manager supports
-              upgrade detection.
-          returned: when O(upgrades=true) and supported by the package manager
+            - Only present when O(upgrades=true), the package manager supports
+              upgrade detection, and the package has a pending upgrade.
+          returned: when O(upgrades=true), supported by the package manager, and the package has a pending upgrade
           type: str
       sample: |-
         {
@@ -300,8 +299,9 @@ ALIASES = {
 def add_upgrade_info(packages_found, available_upgrades):
     for pkg_name, pkg_details in packages_found.items():
         available_version = available_upgrades.get(pkg_name)
-        for details in pkg_details:
-            details['available_version'] = available_version
+        if available_version is not None:
+            for details in pkg_details:
+                details['available_version'] = available_version
 
 
 class RPM(CLIMgr):

@@ -19,10 +19,61 @@
         manager: apt
         upgrades: true
 
-    - name: check upgrade information is present
+    - name: check upgrade information key is string when present
       assert:
         that:
-          - ansible_facts.packages['python3-apt'][0].available_version is none or ansible_facts.packages['python3-apt'][0].available_version is string
+          - "'available_version' not in ansible_facts.packages['python3-apt'][0] or ansible_facts.packages['python3-apt'][0].available_version is string"
+
+    - name: Verify upgrade detection finds pending upgrade for a downgraded package (Debian)
+      block:
+        - name: Refresh apt cache for upgrade detection
+          apt:
+            update_cache: true
+            cache_valid_time: 0
+
+        - name: Ensure innocuous package hello is present at latest version
+          package:
+            name: hello
+            state: present
+
+        - name: Collect candidate versions for hello
+          shell: "apt-cache madison hello 2>/dev/null | awk '{print $3}' | sort -Vu"
+          register: hello_versions
+          changed_when: false
+
+        - name: Downgrade hello and verify available_version when multiple versions exist
+          when: hello_versions.stdout_lines | length > 1
+          block:
+            - name: Set hello downgrade facts
+              set_fact:
+                hello_downgrade_ver: "{{ hello_versions.stdout_lines | first }}"
+                hello_candidate_ver: "{{ hello_versions.stdout_lines | last }}"
+
+            - name: Downgrade hello to older version
+              apt:
+                name: "hello={{ hello_downgrade_ver }}"
+                state: present
+                allow_downgrade: true
+                update_cache: true
+
+            - name: Gather package facts with upgrades after downgrade
+              package_facts:
+                manager: apt
+                upgrades: true
+
+            - name: Assert hello shows pending upgrade
+              assert:
+                that:
+                  - "'available_version' in ansible_facts.packages['hello'][0]"
+                  - ansible_facts.packages['hello'][0].available_version is string
+                  - ansible_facts.packages['hello'][0].available_version == hello_candidate_ver
+                  - ansible_facts.packages['hello'][0].version != ansible_facts.packages['hello'][0].available_version
+          always:
+            - name: Restore hello to latest version
+              package:
+                name: hello
+                state: latest
+      when: ansible_os_family == "Debian"
 
     - name: Now try again but installing misleading rpm
       block:
@@ -83,6 +134,59 @@
     - name: check for ansible_facts.packages exists
       assert:
         that: ansible_facts.packages is defined
+
+    - name: Verify upgrade detection finds pending upgrade for a downgraded package (RedHat)
+      block:
+        - name: Refresh dnf cache for upgrade detection
+          dnf:
+            update_cache: true
+
+        - name: Ensure innocuous package hello is present at latest version
+          package:
+            name: hello
+            state: present
+
+        - name: Collect available versions for hello
+          shell: "dnf repoquery --available --showduplicates --queryformat '%{version}-%{release}' hello 2>/dev/null | sort -Vu"
+          register: hello_versions_rpm
+          changed_when: false
+
+        - name: Downgrade hello and verify available_version when multiple versions exist
+          when: hello_versions_rpm.stdout_lines | length > 1
+          block:
+            - name: Set hello downgrade facts
+              set_fact:
+                hello_downgrade_ver_rpm: "{{ hello_versions_rpm.stdout_lines | first }}"
+                hello_candidate_ver_rpm: "{{ hello_versions_rpm.stdout_lines | last }}"
+
+            - name: Downgrade hello to older version
+              dnf:
+                name: "hello-{{ hello_downgrade_ver_rpm }}"
+                state: present
+                allow_downgrade: true
+
+            - name: Refresh dnf cache after downgrade
+              dnf:
+                update_cache: true
+
+            - name: Gather package facts with upgrades after downgrade
+              package_facts:
+                manager: rpm
+                upgrades: true
+
+            - name: Assert hello shows pending upgrade
+              assert:
+                that:
+                  - "'available_version' in ansible_facts.packages['hello'][0]"
+                  - ansible_facts.packages['hello'][0].available_version is string
+                  - hello_candidate_ver_rpm in ansible_facts.packages['hello'][0].available_version
+          always:
+            - name: Restore hello to latest version
+              package:
+                name: hello
+                state: latest
+      when: ansible_os_family == "RedHat"
+
   when: (ansible_os_family == "RedHat")
 
 - name: Same as those above, but based on pkg_mgr, tests aliases
