@@ -23,3 +23,5 @@ ANSIBLE_CONNECTION_PLUGINS="../connection_${group}/connection_plugins" INVENTORY
 popd
 
 ANSIBLE_ROLES_PATH=../ ansible-playbook -i ../../inventory test_become_password_handling.yml "$@"
+
+ANSIBLE_BECOME_PLUGINS=./become_plugins ansible-playbook -i ../../inventory test_become_dev_tty.yml "$@"
