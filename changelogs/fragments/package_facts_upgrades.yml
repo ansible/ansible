@@ -1,0 +1,2 @@
+minor_changes:
+  - package_facts module - new option ``upgrades``, which adds ``available_version`` information to each package entry on supported managers.

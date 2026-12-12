@@ -14,6 +14,16 @@
       assert:
         that: ansible_facts.packages is defined
 
+    - name: Gather package facts including pending upgrades
+      package_facts:
+        manager: apt
+        upgrades: true
+
+    - name: check upgrade information is present
+      assert:
+        that:
+          - ansible_facts.packages['python3-apt'][0].available_version is none or ansible_facts.packages['python3-apt'][0].available_version is string
+
     - name: Now try again but installing misleading rpm
       block:
         - name: install misleading rpm
@@ -60,6 +70,15 @@
     - name: Gather package facts
       package_facts:
         manager: rpm
+
+    - name: check for ansible_facts.packages exists
+      assert:
+        that: ansible_facts.packages is defined
+
+    - name: Gather package facts including pending upgrades
+      package_facts:
+        manager: rpm
+        upgrades: true
 
     - name: check for ansible_facts.packages exists
       assert:

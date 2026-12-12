@@ -38,6 +38,11 @@ class PkgMgr(metaclass=ABCMeta):
         # This takes a 'package' item and returns a dictionary with the package information, name and version are minimal requirements
         pass
 
+    def get_upgrades(self):
+        # This should return a dictionary mapping package names to the version available for upgrade.
+        # Returning None indicates the package manager cannot determine pending upgrades.
+        return None
+
     def get_packages(self):
         # Take all of the above and return a dictionary of lists of dictionaries (package = list of installed versions)
 
