@@ -99,8 +99,8 @@ class SystemdServiceMaskTestCase(unittest.TestCase):
             return rc, out, err
 
         module.run_command.side_effect = run_command
-        module.exit_json.side_effect = lambda **kw: (_ for _ in ()).throw(_ExitJson(kw))
-        module.fail_json.side_effect = lambda **kw: (_ for _ in ()).throw(_FailJson(kw))
+        module.exit_json.side_effect = lambda **kw: (x for x in ()).throw(_ExitJson(kw))
+        module.fail_json.side_effect = lambda **kw: (x for x in ()).throw(_FailJson(kw))
 
         with mock.patch.object(systemd_service, 'AnsibleModule', return_value=module), \
                 mock.patch.object(systemd_service, 'sysv_exists', return_value=False):
