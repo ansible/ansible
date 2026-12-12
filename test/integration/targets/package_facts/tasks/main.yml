@@ -141,27 +141,27 @@
           dnf:
             update_cache: true
 
-        - name: Ensure innocuous package hello is present at latest version
+        - name: Ensure innocuous package vulkan-headers is present at latest version
           package:
-            name: hello
+            name: vulkan-headers
             state: present
 
-        - name: Collect available versions for hello
-          shell: "dnf repoquery --available --showduplicates --queryformat '%{version}-%{release}' hello 2>/dev/null | sort -Vu"
-          register: hello_versions_rpm
+        - name: Collect available versions for vulkan-headers
+          shell: "dnf -q repoquery --available --showduplicates --queryformat '%{version}-%{release}' vulkan-headers 2>/dev/null | grep -E '^[0-9]' | sort -Vu"
+          register: vulkan_headers_versions_rpm
           changed_when: false
 
-        - name: Downgrade hello and verify available_version when multiple versions exist
-          when: hello_versions_rpm.stdout_lines | length > 1
+        - name: Downgrade vulkan-headers and verify available_version when multiple versions exist
+          when: vulkan_headers_versions_rpm.stdout_lines | length > 1
           block:
-            - name: Set hello downgrade facts
+            - name: Set vulkan-headers downgrade facts
               set_fact:
-                hello_downgrade_ver_rpm: "{{ hello_versions_rpm.stdout_lines | first }}"
-                hello_candidate_ver_rpm: "{{ hello_versions_rpm.stdout_lines | last }}"
+                vulkan_headers_downgrade_ver_rpm: "{{ vulkan_headers_versions_rpm.stdout_lines | first }}"
+                vulkan_headers_candidate_ver_rpm: "{{ vulkan_headers_versions_rpm.stdout_lines | last }}"
 
-            - name: Downgrade hello to older version
+            - name: Downgrade vulkan-headers to older version
               dnf:
-                name: "hello-{{ hello_downgrade_ver_rpm }}"
+                name: "vulkan-headers-{{ vulkan_headers_downgrade_ver_rpm }}"
                 state: present
                 allow_downgrade: true
 
@@ -174,16 +174,16 @@
                 manager: rpm
                 upgrades: true
 
-            - name: Assert hello shows pending upgrade
+            - name: Assert vulkan-headers shows pending upgrade
               assert:
                 that:
-                  - "'available_version' in ansible_facts.packages['hello'][0]"
-                  - ansible_facts.packages['hello'][0].available_version is string
-                  - hello_candidate_ver_rpm in ansible_facts.packages['hello'][0].available_version
+                  - "'available_version' in ansible_facts.packages['vulkan-headers'][0]"
+                  - ansible_facts.packages['vulkan-headers'][0].available_version is string
+                  - vulkan_headers_candidate_ver_rpm in ansible_facts.packages['vulkan-headers'][0].available_version
           always:
-            - name: Restore hello to latest version
+            - name: Restore vulkan-headers to latest version
               package:
-                name: hello
+                name: vulkan-headers
                 state: latest
       when: ansible_os_family == "RedHat"
 
