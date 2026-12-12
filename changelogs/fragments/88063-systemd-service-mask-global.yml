@@ -1,0 +1,2 @@
+bugfixes:
+  - systemd_service - fix masking a non-existent service at global scope failing with ``--global is not supported for this operation``; the systemctl sanity check no longer passes scope switches without a verb (https://github.com/ansible/ansible/issues/88063).
