@@ -368,7 +368,8 @@ def main():
             if globpattern in unit:
                 module.fail_json(msg="This module does not currently support using glob patterns, found '%s' in service name: %s" % (globpattern, unit))
 
-    systemctl = module.get_bin_path('systemctl', True)
+    systemctl_bin = module.get_bin_path('systemctl', True)
+    systemctl = systemctl_bin
 
     if os.getenv('XDG_RUNTIME_DIR') is None:
         os.environ['XDG_RUNTIME_DIR'] = '/run/user/%s' % os.geteuid()
@@ -469,8 +470,9 @@ def main():
                 if rc == 0:
                     is_systemd = True
                 else:
-                    # Check for systemctl command
-                    module.run_command(systemctl, check_rc=True)
+                    # Check for systemctl command, without scope/no-block/force
+                    # switches, which systemd rejects without a verb
+                    module.run_command(systemctl_bin, check_rc=True)
 
         # Does service exist?
         found = is_systemd or is_initd
