@@ -170,6 +170,8 @@
       ANSIBLE_CONFIG: '{{ galaxy_dir }}/ansible.cfg'
       ANSIBLE_GALAXY_SERVER_LIST: broken,galaxy_ng
       ANSIBLE_GALAXY_SERVER_BROKEN_URL: '{{ broken_server }}'
+      ANSIBLE_NOCOLOR: True
+      ANSIBLE_FORCE_COLOR: False
 
   - name: assert the broken server is called for every collection without a cache error
     assert:
