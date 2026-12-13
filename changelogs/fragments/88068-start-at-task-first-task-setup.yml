@@ -1,0 +1,2 @@
+bugfixes:
+  - "``PlayIterator`` - prevent ``--start-at-task`` matching the first task of a play from re-running or spuriously executing the setup block as regular tasks (https://github.com/ansible/ansible/issues/88068)"
