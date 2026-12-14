@@ -8,7 +8,7 @@ ansible -i ../../inventory.winrm localhost \
     -a "src=test_connection.inventory.j2 dest=${OUTPUT_DIR}/test_connection.inventory" \
     "$@"
 
-python.py -m pip install pypsrp
+python.py -m pip install 'pypsrp @ https://github.com/jborean93/pypsrp/archive/refs/heads/main.tar.gz'
 cd ../connection
 
 INVENTORY="${OUTPUT_DIR}/test_connection.inventory" ./test.sh \
