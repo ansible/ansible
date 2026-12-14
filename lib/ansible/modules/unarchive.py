@@ -1030,6 +1030,20 @@ class ZipZArchive(ZipArchive):
         return False, 'Command "unzip -Z" could not handle archive: %s' % err
 
 
+def is_member_contained(b_dest, filename):
+    """Return True when an archive member resolves to a path inside b_dest.
+
+    Member names come from the archive itself, so they are checked before being joined
+    onto the destination and used as the target of ownership and permission changes.
+    """
+    b_filename = to_bytes(filename, errors='surrogate_or_strict')
+    b_path = os.path.normpath(os.path.join(b_dest, b_filename))
+    b_sep = to_bytes(os.sep)
+    b_prefix = b_dest if b_dest.endswith(b_sep) else b_dest + b_sep
+
+    return b_path == b_dest or b_path.startswith(b_prefix)
+
+
 # try handlers in order and return the one that works or bail if none work
 def pick_handler(src, dest, file_args, module):
     handlers = [ZipArchive, ZipZArchive, TgzArchive, TarArchive, TarBzipArchive, TarXzArchive, TarZstdArchive]
@@ -1110,6 +1124,10 @@ def main():
         module.fail_json(msg="Destination '%s' is not a directory" % dest)
 
     handler = pick_handler(src, b_dest, file_args, module)
+
+    for filename in handler.files_in_archive:
+        if not is_member_contained(b_dest, filename):
+            module.fail_json(msg="Archive member '%s' is not contained in the destination '%s'" % (filename, dest))
 
     res_args = dict(handler=handler.__class__.__name__, dest=dest, src=src)
 
