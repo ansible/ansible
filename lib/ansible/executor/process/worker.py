@@ -183,8 +183,8 @@ class WorkerProcess(multiprocessing_context.Process):  # type: ignore[name-defin
             display.error(f'Could not detach from stdio: {e}')
             os._exit(1)
 
-    def _notify_plugin_loaded(self, plugin_type: str, name: str, path: str) -> None:
-        self._final_q.send_plugin_loaded(plugin_type=plugin_type, name=name, path=path)
+    def _notify_plugin_loaded(self, plugin_type: str, name: str, path: str, collection_list: list[str] | None = None) -> None:
+        self._final_q.send_plugin_loaded(plugin_type=plugin_type, name=name, path=path, collection_list=collection_list)
 
     def run(self) -> None:
         """

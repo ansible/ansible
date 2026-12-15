@@ -69,28 +69,37 @@ display = Display()
 
 # Module-level hook that forked workers use to report plugins loaded
 # The main process does not set a notifier, so loading there causes no recursion.
-_plugin_load_notifier: t.Callable[[str, str, str], None] | None = None
+_plugin_load_notifier: t.Callable[[str, str, str, list[str] | None], None] | None = None
 
 
-def set_plugin_load_notifier(notifier: t.Callable[[str, str, str], None] | None) -> None:
+def set_plugin_load_notifier(notifier: t.Callable[[str, str, str, list[str] | None], None] | None) -> None:
     global _plugin_load_notifier
     _plugin_load_notifier = notifier
 
 
-def load_plugin_config_defs(plugin_type: str, name: str, path: str) -> None:
-    """Load the plugin at ``path`` and register its configuration definitions in this process
-       and it's children.
+def _notify_plugin_loaded(plugin_type: str, name: str, path: str, collection_list: list[str] | None) -> None:
+    """Invoke the plugin-load notifier, if any is set, debug-logging (but not raising on) notifier failures."""
+    if _plugin_load_notifier is None or not plugin_type:
+        # plugins without a class name (modules, module_utils) are not supported
+        return
+
+    try:
+        _plugin_load_notifier(plugin_type, name, path, collection_list)
+    except Exception as e:
+        display.debug(f'Failed to report plugin load of {plugin_type} ({name}) to the main process: {e}')
+
+
+def load_plugin(plugin_type: str, name: str, collection_list: list[str] | None = None) -> None:
     """
-    if plugin_type not in C.CONFIGURABLE_PLUGINS:
-        return
-
-    if C.config.has_configuration_definition(plugin_type, name):
-        return
-
+    Load the plugin in this process, to inherit in all children forked from it afterwards.
+    Workers report their loads through the plugin-load notifier
+    """
     for _, loader in get_all_plugin_loaders():
         if loader.class_name and get_plugin_class(loader.class_name) == plugin_type:
-            module = loader._load_module_source(python_module_name=name, path=path)
-            loader._load_config_defs(name, module, path)
+            result = loader.get_with_context(name, class_only=True, collection_list=collection_list)
+            if not result.plugin_load_context.resolved:
+                # this should only happen if loadable plugins are modified mid run
+                display.warning(f"Unable to load plugin {name!r} (type {plugin_type}) reported as loaded in a worker: resolution failed in the main process")
             return
 
 
@@ -579,12 +588,6 @@ class PluginLoader:
                     if 'options' in dstring and isinstance(dstring['options'], dict):
                         C.config.initialize_plugin_configuration_definitions(type_name, name, dstring['options'])
                         display.debug('Loaded config def from plugin (%s/%s)' % (type_name, name))
-
-                        if _plugin_load_notifier is not None:
-                            try:
-                                _plugin_load_notifier(type_name, name, path)
-                            except Exception as e:
-                                display.debug(f'Failed to report plugin load of {type_name} ({name}) to the main process: {e}')
 
     def add_directory(self, directory, with_subdir=False):
         """ Adds an additional directory to the search path """
@@ -1108,6 +1111,7 @@ class PluginLoader:
         if path not in self._module_cache:
             self._module_cache[path] = self._load_module_source(python_module_name=plugin_load_context._python_module_name, path=path)
             found_in_cache = False
+            _notify_plugin_loaded(get_plugin_class(self.class_name), name, path, collection_list)
 
         self._load_config_defs(resolved_type_name, self._module_cache[path], path)
 
@@ -1273,6 +1277,7 @@ class PluginLoader:
 
                 self._module_cache[path] = module
                 found_in_cache = False
+                _notify_plugin_loaded(get_plugin_class(self.class_name), basename, path, None)
             else:
                 module = self._module_cache[path]
 

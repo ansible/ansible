@@ -37,7 +37,7 @@ from ansible.executor.play_iterator import IteratingStates, PlayIterator
 from ansible.executor.process.worker import WorkerProcess
 from ansible._internal._task import WireTaskResult, HostTaskResult
 from ansible.executor.task_queue_manager import CallbackSend, DisplaySend, PromptSend, PluginLoaded, TaskQueueManager
-from ansible.plugins.loader import load_plugin_config_defs
+from ansible.plugins.loader import load_plugin
 from ansible.module_utils.common.text.converters import to_text, to_native
 from ansible.module_utils.connection import Connection, ConnectionError
 from ansible.playbook.handler import Handler
@@ -108,9 +108,9 @@ def results_thread_main(strategy: StrategyBase) -> None:
                     strategy._results.append(result)
             elif isinstance(result, PluginLoaded):
                 try:
-                    load_plugin_config_defs(result.plugin_type, result.name, result.path)
+                    load_plugin(result.plugin_type, result.name, collection_list=result.collection_list)
                 except Exception as e:
-                    display.warning(f"Failed to register configuration definitions for plugin {result.name!r} loaded in a worker: {to_native(e)}")
+                    display.warning(f"Failed to load plugin {result.name!r} (from {result.path}) loaded in a worker: {to_native(e)}")
             elif isinstance(result, PromptSend):
                 try:
                     value = display.prompt_until(
