@@ -361,9 +361,9 @@ class RPM(CLIMgr):
                 errors.append(f'{candidate}: {to_native(e)}')
 
         if errors:
-            raise Exception('Unable to query pending upgrades: %s' % '; '.join(errors))
+            raise Exception(f'Unable to query pending upgrades: {"; ".join(errors)}')
 
-        raise Exception('Unable to find a repository aware package manager (dnf, dnf5, yum or zypper)')
+        raise Exception(f'Unable to find a repository aware package manager ({", ".join(self.REPO_MANAGERS)})')
 
     @staticmethod
     def _dnf_upgradable(cli_path):
@@ -729,10 +729,10 @@ def main():
                 try:
                     available_upgrades = manager.get_upgrades()
                 except Exception as e:
-                    module.warn('Failed to retrieve pending upgrades with %s: %s' % (pkgmgr, to_text(e)))
+                    module.warn(f'Failed to retrieve pending upgrades with {pkgmgr}: {to_text(e)}')
                 else:
                     if available_upgrades is None:
-                        module.warn('Package manager %s does not support pending upgrade detection' % pkgmgr)
+                        module.warn(f'Package manager {pkgmgr} does not support pending upgrade detection')
                     else:
                         add_upgrade_info(packages_found, available_upgrades)
 
