@@ -6,7 +6,7 @@ from __future__ import annotations
 import time
 import pytest
 
-from ansible.modules.unarchive import ZipArchive, TgzArchive
+from ansible.modules.unarchive import ZipArchive, TgzArchive, is_member_contained
 
 
 @pytest.fixture
@@ -130,3 +130,23 @@ class TestCaseTgzArchive:
         assert 'Unable to find required' in reason
         assert t.cmd_path is None
         assert t.tar_type is None
+
+
+class TestCaseMemberContainment:
+    @pytest.mark.parametrize(
+        ("member", "expected"),
+        [
+            pytest.param("foo.txt", True, id="file"),
+            pytest.param("./foo.txt", True, id="dot-prefixed-file"),
+            pytest.param("sub/foo.txt", True, id="nested-file"),
+            pytest.param("sub/../foo.txt", True, id="parent-ref-within-destination"),
+            pytest.param(".", True, id="destination-itself"),
+            pytest.param("..", False, id="destination-parent"),
+            pytest.param("../foo.txt", False, id="file-in-destination-parent"),
+            pytest.param("../../etc/shadow", False, id="file-above-destination-parent"),
+            pytest.param("sub/../../foo.txt", False, id="parent-ref-escaping-destination"),
+            pytest.param("/etc/shadow", False, id="absolute-path"),
+        ],
+    )
+    def test_is_member_contained(self, member, expected):
+        assert is_member_contained(b"/opt/unarchive-dest", member) is expected

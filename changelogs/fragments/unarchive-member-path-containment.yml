@@ -1,0 +1,4 @@
+security_fixes:
+- >-
+  ``unarchive`` - fix validating archive members are contained in the destination before
+  applying the requested ownership and permissions to them.
