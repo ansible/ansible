@@ -9,10 +9,12 @@ DOCUMENTATION = """
     options:
       strict_extension:
         description:
-            - This option toggles the requirement that the inventory sources has an C(.ini) extension.
+          - Require inventory sources to have a C(.ini) extension.
+          - Currently defaults to V(False) for backwards compatibility with previous releases.
+            The default will change to V(True) in ansible-core 2.26.
         version_added: "2.23"
         type: bool
-        default: True
+        default: False
         ini:
            - section: inventory_plugin_ini
              key: strict_extension
@@ -121,11 +123,20 @@ class InventoryModule(BaseFileInventoryPlugin):
     def verify_file(self, path):
 
         valid = super().verify_file(path)
-
-        p = Path(path)
-        strict_ini = self.get_option('strict_extension')
-        if valid and strict_ini:
-            valid = p.suffix.lstrip('.') == 'ini'
+        if valid and path != '/etc/ansible/hosts':  # Global default and in examples as ini since the big bang
+            ext = Path(path).suffix.lower()
+            strict_extension, origin = self.get_option_and_origin('strict_extension')
+            if strict_extension:
+                valid = ext == '.ini'
+            elif ext == '.toml':  # exclude as toml is 'inish' and can create partial updates
+                valid = False
+            elif ext != '.ini' and origin == 'default':
+                self.display.deprecated(
+                    msg=f"The ini inventory plugin will require a '.ini' extension for inventory sources.",
+                    version='2.26',
+                    help_text=f"Rename the inventory source to use a '.ini' extension or set the 'strict_extension'"
+                    " option to False to keep the current behavior.",
+                )
         return valid
 
     def parse(self, inventory, loader, path: str, cache=True):

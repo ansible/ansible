@@ -117,15 +117,15 @@ class TestInventory(TestCase):
 class TestInventoryPlugins(TestCase):
 
     def setUp(self):
-        # ensure ini plugin will read __file__
-        self._oldenv = os.environ.get('ANSIBLE_INVENTORY_PLUGIN_INI_EXT', Sentinel)
-        os.environ['ANSIBLE_INVENTORY_PLUGIN_INI_STRICT_EXT'] = 0
+        # ensure the ini plugin reads the __file__ and no deprecation
+        self._oldenv = os.environ.get('ANSIBLE_INVENTORY_PLUGIN_INI_STRICT_EXT', Sentinel)
+        os.environ['ANSIBLE_INVENTORY_PLUGIN_INI_STRICT_EXT'] = 'false'
 
     def tearDown(self):
         if self._oldenv is Sentinel:
-            del os.environ['ANSIBLE_INVENTORY_PLUGIN_INI_EXT']
+            os.environ.pop('ANSIBLE_INVENTORY_PLUGIN_INI_STRICT_EXT', None)
         else:
-            os.environ['ANSIBLE_INVENTORY_PLUGIN_INI_EXT'] = self._oldenv
+            os.environ['ANSIBLE_INVENTORY_PLUGIN_INI_STRICT_EXT'] = self._oldenv
 
     def test_empty_inventory(self):
         inventory = self._get_inventory('')
@@ -213,3 +213,4 @@ class TestInventoryPlugins(TestCase):
         self.assertEqual(set(['host1', 'host2']), ungrouped_hosts)
         servers_hosts = set(host.name for host in inventory.groups['servers'].get_hosts())
         self.assertEqual(set(['host3', 'host4', 'host5']), servers_hosts)
+
