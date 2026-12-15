@@ -67,6 +67,33 @@ _ALIASES_MSG = (
 _PLUGIN_FILTERS = defaultdict(frozenset)  # type: t.DefaultDict[str, frozenset]
 display = Display()
 
+# Module-level hook that forked workers use to report plugins loaded
+# The main process does not set a notifier, so loading there causes no recursion.
+_plugin_load_notifier: t.Callable[[str, str, str], None] | None = None
+
+
+def set_plugin_load_notifier(notifier: t.Callable[[str, str, str], None] | None) -> None:
+    global _plugin_load_notifier
+    _plugin_load_notifier = notifier
+
+
+def load_plugin_config_defs(plugin_type: str, name: str, path: str) -> None:
+    """Load the plugin at ``path`` and register its configuration definitions in this process
+       and it's children.
+    """
+    if plugin_type not in C.CONFIGURABLE_PLUGINS:
+        return
+
+    if C.config.has_configuration_definition(plugin_type, name):
+        return
+
+    for _, loader in get_all_plugin_loaders():
+        if loader.class_name and get_plugin_class(loader.class_name) == plugin_type:
+            module = loader._load_module_source(python_module_name=name, path=path)
+            loader._load_config_defs(name, module, path)
+            return
+
+
 get_with_context_result = namedtuple('get_with_context_result', ['object', 'plugin_load_context'])
 
 
@@ -552,6 +579,12 @@ class PluginLoader:
                     if 'options' in dstring and isinstance(dstring['options'], dict):
                         C.config.initialize_plugin_configuration_definitions(type_name, name, dstring['options'])
                         display.debug('Loaded config def from plugin (%s/%s)' % (type_name, name))
+
+                        if _plugin_load_notifier is not None:
+                            try:
+                                _plugin_load_notifier(type_name, name, path)
+                            except Exception as e:
+                                display.debug(f'Failed to report plugin load of {type_name} ({name}) to the main process: {e}')
 
     def add_directory(self, directory, with_subdir=False):
         """ Adds an additional directory to the search path """
