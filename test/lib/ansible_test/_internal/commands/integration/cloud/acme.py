@@ -80,7 +80,7 @@ class ACMEProvider(CloudProvider):
         # The simulator must be pinned to a specific version to guarantee CI passes with the version used.
         self.image = os.getenv(
             'ANSIBLE_ACME_CONTAINER',
-            'quay.io/ansible/acme-test-container:2.4.1',
+            'quay.io/ansible/acme-test-container:2.5.0',
         )
 
         self.uses_docker = True
