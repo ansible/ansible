@@ -35,7 +35,7 @@
   when: ansible_distribution != 'RedHat'
 
 - name: install dependencies for iptables test, on RHEL
-  dnf:
+  yum:
     name: iptables
     state: present
     install_weak_deps: false  # iptables Recommends kernel-modules-extra, which would pull in modules for the latest kernel, not the running one
