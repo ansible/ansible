@@ -75,3 +75,18 @@ def test_default_pkg_mgr_rosa_mos(family, paths, links, expected, mocker):
     mocker.patch("os.path.realpath", lambda p: links.get(p, p))
     facts = {"ansible_os_family": family}
     assert PkgMgrFactCollector().collect(collected_facts=facts).get("pkg_mgr") == expected
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        ("/usr/sbin/installp",),
+        ("/usr/bin/installp",),
+        ("/usr/sbin/installp", "/usr/bin/installp"),
+    ],
+    ids=["usr-sbin", "usr-bin", "both"],
+)
+def test_pkg_mgr_aix_installp(paths, mocker):
+    mocker.patch("os.path.exists", lambda p: p in paths)
+    facts = {"ansible_os_family": "AIX"}
+    assert PkgMgrFactCollector().collect(collected_facts=facts).get("pkg_mgr") == "installp"

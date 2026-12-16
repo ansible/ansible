@@ -1,0 +1,2 @@
+bugfixes:
+  - pkg_mgr - detect ``installp`` on AIX, where it is installed as ``/usr/sbin/installp``, so ``ansible_pkg_mgr`` no longer reports ``unknown`` (https://github.com/ansible/ansible/issues/83021).
