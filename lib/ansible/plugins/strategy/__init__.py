@@ -92,10 +92,11 @@ def _dupe_vars_per_item[TI, VT](item_list: list[TI], variables: VT) -> _c.Iterat
     """
     Generate ``(item, variables)`` pairs, isolating mutable data per item, avoiding shared refs.
     """
-    isolate = len(item_list) > 1
-
     for target_item in item_list:
-        yield target_item, module_response_deepcopy(variables) if isolate else variables
+        if len(item_list) > 1:
+            yield target_item, module_response_deepcopy(variables)
+        else:
+            yield target_item, variables
 
 
 def results_thread_main(strategy: StrategyBase) -> None:
