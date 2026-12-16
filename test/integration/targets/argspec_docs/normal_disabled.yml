@@ -1,0 +1,17 @@
+- hosts: testhost
+  gather_facts: false
+  connection: local
+  tasks:
+    # controller-side validation is disabled by configuration, so the module runs and reports the conflict itself
+    - name: conflicting arguments are only caught by the module when validation is disabled
+      argspec_normal:
+        alpha: alpha-value
+        beta: beta-value
+      register: validated_by_module
+
+    - name: verify the module ran instead of the controller rejecting the arguments
+      assert:
+        that:
+          - validated_by_module is not failed
+          - validated_by_module.params.alpha == 'alpha-value'
+          - validated_by_module.params.beta == 'beta-value'

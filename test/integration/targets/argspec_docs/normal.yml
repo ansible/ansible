@@ -1,0 +1,30 @@
+- hosts: testhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: valid arguments pass controller-side validation
+      argspec_normal:
+        alpha: alpha-value
+      register: valid
+
+    - name: verify the module ran and returned the parameters
+      assert:
+        that:
+          - valid is not failed
+          - valid.params.alpha == 'alpha-value'
+
+    - name: conflicting arguments are rejected on the controller before the module runs
+      argspec_normal:
+        alpha: alpha-value
+        beta: beta-value
+      register: invalid
+      ignore_errors: true
+
+    - name: verify the documented restriction was enforced by the normal action plugin
+      assert:
+        that:
+          - invalid is failed
+          - invalid.msg is search('Argument validation failed')
+          - invalid.msg is search('mutually exclusive')
+          # the module never ran, so it never produced a result
+          - invalid.params is not defined
