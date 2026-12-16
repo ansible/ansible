@@ -90,3 +90,11 @@
           - pass_last_changed_3_1 is not changed
           - ansible_facts.getent_shadow['ansibulluser'][0].startswith('$6$rounds=656000$TT4O7jz2M57npccl$')
           - ansible_facts.getent_shadow['ansibulluser'][1] == '0'
+
+  always:
+    - name: Clean up ansibulluser
+      user:
+        name: ansibulluser
+        state: absent
+        force: true
+        remove: true
