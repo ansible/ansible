@@ -38,6 +38,13 @@ def test_option_to_spec_copies_known_keys() -> None:
     }
 
 
+def test_option_to_spec_choices_mapping() -> None:
+    # choices are allowed to be documented as a mapping of choice to the description of that choice
+    spec = option_to_spec({'type': 'str', 'choices': {'present': 'The thing exists.', 'absent': 'The thing does not exist.'}})
+
+    assert spec['choices'] == ['present', 'absent']
+
+
 def test_option_to_spec_suboptions() -> None:
     option = {
         'type': 'dict',

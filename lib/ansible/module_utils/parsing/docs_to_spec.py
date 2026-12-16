@@ -103,6 +103,10 @@ def option_to_spec(option, deprecate=None) -> dict:
     # use known common keys to copy data
     spec = {name: option[name] for name in ARGS_DOCS_KEYS if name in option}
 
+    if isinstance(spec.get('choices'), dict):
+        # choices can be documented as a mapping of choice to the description of that choice
+        spec['choices'] = list(spec['choices'])
+
     # handle suboptions
     if "suboptions" in option:
         suboptions = option["suboptions"] or {}

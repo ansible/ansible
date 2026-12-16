@@ -11,7 +11,7 @@ from ansible.module_utils.compat.version import StrictVersion
 from functools import partial
 from urllib.parse import urlparse
 
-from voluptuous import ALLOW_EXTRA, PREVENT_EXTRA, All, Any, Invalid, Length, MultipleInvalid, Required, Schema, Self, ValueInvalid, Exclusive
+from voluptuous import ALLOW_EXTRA, PREVENT_EXTRA, All, Any, Invalid, Length, MultipleInvalid, Optional, Required, Schema, Self, ValueInvalid, Exclusive
 from ansible.constants import DOCUMENTABLE_PLUGINS
 from ansible.module_utils.common.collections import is_iterable
 from ansible.module_utils.parsing.convert_bool import boolean
@@ -242,25 +242,25 @@ argument_spec_modifiers = {
 restriction_schema = Schema(
     Any(
         {
-            Required('description'): doc_string,
+            Optional('description'): doc_string,
             Required('exclusive'): Any(list_string_types, str),
         },
         {
-            Required('description'): doc_string,
+            Optional('description'): doc_string,
             Required('together'): Any(list_string_types, str),
         },
         {
-            Required('description'): doc_string,
+            Optional('description'): doc_string,
             Required('one_of'): Any(list_string_types, str),
         },
         {
-            Required('description'): doc_string,
+            Optional('description'): doc_string,
             Required('required'): Any(list_string_types, str),
             Required('if'): str,
             Required('equals'): object,
         },
         {
-            Required('description'): doc_string,
+            Optional('description'): doc_string,
             Required('required'): str,
             Required('by'): Any(list_string_types, str),
         },

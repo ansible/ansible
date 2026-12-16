@@ -904,7 +904,7 @@
 - assert:
     that:
       - "file_error1 is failed"
-      - "file_error1.msg == 'missing required arguments: path'"
+      - "'missing required arguments: path' in file_error1.msg"
 
 - name: Test missing src
   file:

@@ -82,9 +82,8 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
     by putting/getting files and executing commands based on the current
     action in use.
     """
-
-    # A set of valid arguments
-    _VALID_ARGS = frozenset([])  # type: frozenset[str]
+    _VALID_ARGS: frozenset[str] = frozenset([])  # TODO: deprecate in favor of _validates_module_args.
+    _validates_module_args: bool = False  # enables controller-side option validation from module docs
 
     # behavioral attributes
     BYPASS_HOST_LOOP = False
@@ -223,8 +222,11 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
             raise AnsibleActionSkip(f'This action ({self._task.action}) does not support check mode.')
             # raise AnsibleActionNoCheckMode(f'This action ({self._task.action}) does not support check mode.')
 
-        # Error if invalid argument is passed
-        if self._VALID_ARGS:
+        # Controller side module validation
+        if self._validates_module_args:
+            self._check_documented_args()
+        elif self._VALID_ARGS:
+            # Old per plugin validation
             task_opts = frozenset(self._task.args.keys())
             bad_opts = task_opts.difference(self._VALID_ARGS)
             if bad_opts:
@@ -575,6 +577,40 @@ class ActionBase(ABC, _AnsiblePluginInfoMixin):
         argspec, restrictions = spec_info
 
         return validate_spec(argspec, restrictions, module_args)
+
+    def _check_documented_args(self, module_name: str | None = None, module_args: dict[str, t.Any] | None = None) -> None:
+        """
+        Validate the task arguments against an argspec built from the documentation of the target module.
+        ``module_name`` defaults to the action of the current task, ``module_args`` to the task arguments without the private ones.
+        Raises ``AnsibleActionFail`` when the documented argspec rejects the arguments.
+        """
+        if not C.config.get_config_value('VALIDATE_MODULE_ARGS'):
+            # allow config to shut off in case this causes issues.
+            return
+
+        if module_name is None:
+            module_name = self._task.resolved_action or self._task.action
+
+        if module_args is None:
+            # free-form and internal parameters are private to the module, the documentation describes neither
+            module_args = {name: value for name, value in self._task.args.items() if not name.startswith('_')}
+
+        try:
+            validation = self._validate_args(module_name, module_args)
+        except Exception:
+            # modules without documentation, or with documentation that cannot be parsed, are simply not validated
+            return
+
+        if not validation or not validation.error_messages:
+            return
+
+        # register the values of documented no_log parameters so they never reach the error output
+        no_log_values = self._get_no_log_values(module_name)
+
+        if no_log_values:
+            register_secrets(to_text(value) for value in no_log_values)
+
+        raise AnsibleActionFail(f'Argument validation failed for the {module_name} module: {"; ".join(validation.error_messages)}')
 
     def _compute_environment_string(self, raw_environment_out=None) -> str:
         """
