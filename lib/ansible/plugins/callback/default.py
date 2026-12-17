@@ -310,12 +310,13 @@ class CallbackModule(CallbackBase):
         self._display.banner("PLAY RECAP")
 
         hosts = sorted(stats.processed.keys())
+        host_width = self._get_host_column_width(hosts, self.get_option('recap_host_min_width'), self.get_option('recap_host_max_width'))
         for h in hosts:
             t = stats.summarize(h)
 
             self._display.display(
                 u"%s : %s %s %s %s %s %s %s" % (
-                    hostcolor(h, t),
+                    hostcolor(h, t, width=host_width),
                     colorize(u'ok', t['ok'], C.COLOR_OK),
                     colorize(u'changed', t['changed'], C.COLOR_CHANGED),
                     colorize(u'unreachable', t['unreachable'], C.COLOR_UNREACHABLE),
@@ -329,7 +330,7 @@ class CallbackModule(CallbackBase):
 
             self._display.display(
                 u"%s : %s %s %s %s %s %s %s" % (
-                    hostcolor(h, t, False),
+                    hostcolor(h, t, False, width=host_width),
                     colorize(u'ok', t['ok'], None),
                     colorize(u'changed', t['changed'], None),
                     colorize(u'unreachable', t['unreachable'], None),
