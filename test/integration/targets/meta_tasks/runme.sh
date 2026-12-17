@@ -75,6 +75,13 @@ for test_strategy in linear free; do
   grep -qv 'Failed to end_batch' <<< "$out"
 done
 
+# test that the linear strategy starts a meta task once, not once per host
+out="$(ansible-playbook test_task_start_once.yml -i inventory.yml "$@")"
+
+[ "$(grep -c "TASK \[flush handlers on all hosts\]" <<< "$out" )" -eq 1 ]
+[ "$(grep -c "TASK \[end one host\]" <<< "$out" )" -eq 1 ]
+grep -q "skipping: \[testhost\]" <<< "$out"
+
 # test refresh
 ansible-playbook -i inventory_refresh.yml refresh.yml "$@"
 ansible-playbook -i inventory_refresh.yml refresh_preserve_dynamic.yml "$@"

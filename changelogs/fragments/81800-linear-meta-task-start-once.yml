@@ -1,0 +1,2 @@
+bugfixes:
+  - linear strategy - send the task start callback once for a ``meta`` task instead of once per host, so the task banner is no longer repeated for each host (https://github.com/ansible/ansible/issues/81800).
