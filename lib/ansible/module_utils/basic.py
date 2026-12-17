@@ -1648,15 +1648,28 @@ class AnsibleModule(object):
 
         backupdest = ''
         if os.path.exists(fn):
-            # backups named basename.PID.YYYY-MM-DD@HH:MM:SS~
-            ext = time.strftime("%Y-%m-%d@%H:%M:%S~", time.localtime(time.time()))
-            backupdest = '%s.%s.%s' % (fn, os.getpid(), ext)
+            # backups named default to BASENAME.PID.TIMESTAMP~
+            basename = os.path.basename(fn)
+            sname, ext = os.path.splitext(basename)
+            timestamp = time.strftime("%Y-%m-%d@%H:%M:%S", time.localtime(time.time()))
+            pid = os.getpid()
 
-            if not self.check_mode:
+            try:
+                backup_name = self.backup_file_name_template.format(basename=basename, stripname=sname, extension=ext, pid=pid, timestamp=timestamp)
+            except KeyError as e:
+                backup_name = f'{basename}.{pid}.{timestamp}~'  # default!
+                self.warn(f"Found bad configured backup name ({self.backup_file_name_template}), falling back to default ({backup_name}): {e}")
+
+            backupdest = os.path.join(os.path.dirname(fn), backup_name)
+
+            if os.path.islink(backupdest):
+                self.warn(f"Skipping backup as destination ({backupdest}) is an existing symlink")
+                backupdest = ''
+            elif not self.check_mode:
                 try:
                     self.preserved_copy(fn, backupdest)
                 except (shutil.Error, IOError) as ex:
-                    raise Exception(f'Could not make backup of {fn!r} to {backupdest!r}.') from ex
+                    raise OSError(f'Could not make backup of {fn!r} to {backupdest!r}.') from ex
 
         return backupdest
 
