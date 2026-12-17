@@ -348,7 +348,63 @@ class GalaxyRole(object):
                             if not os.path.isdir(self.path):
                                 raise AnsibleError("the specified roles path exists and is not a directory.")
                             elif not context.CLIARGS.get("force", False):
-                                raise AnsibleError("the specified role %s appears to already exist. Use --force to replace it." % self.name)
+                                install_info_path = os.path.join(self.path, self.META_INSTALL)
+                                installed_info = None
+                                try:
+                                    with open(install_info_path, 'r') as install_info_file:
+                                        installed_info = yaml_load(install_info_file)
+                                except (OSError, ValueError):
+                                    pass
+
+                                installed_version = (
+                                    installed_info.get('version')
+                                    if isinstance(installed_info, dict)
+                                    else None
+                                )
+                                if installed_version is None:
+                                    raise AnsibleError(
+                                        "the specified role %s appears to already exist. "
+                                        "Use --force to replace it." % self.name
+                                    )
+
+                                try:
+                                    installed_version_parsed = LooseVersion(to_text(installed_version))
+                                    requested_version_parsed = LooseVersion(to_text(self.version))
+                                    installed_is_newer = installed_version_parsed > requested_version_parsed
+                                    versions_match = installed_version_parsed == requested_version_parsed
+                                except (TypeError, ValueError):
+                                    raise AnsibleError(
+                                        "Unable to compare installed role version (%s) with requested version (%s). "
+                                        "Use --force to replace it." % (installed_version, self.version)
+                                    )
+
+                                if installed_is_newer:
+                                    raise AnsibleError(
+                                        "Refusing to downgrade role %s from version %s to %s. "
+                                        "Use --force to replace it." %
+                                        (self.name, installed_version, self.version)
+                                    )
+
+                                if versions_match:
+                                    display.display("- %s is already installed at version %s" %
+                                                    (self.name, self.version))
+                                    role_tar_file.close()
+                                    if not (self.src and os.path.isfile(self.src)):
+                                        try:
+                                            os.unlink(tmp_file)
+                                        except OSError as ex:
+                                            display.error_as_warning(
+                                                f"Unable to remove tmp file {tmp_file!r}.",
+                                                exception=ex,
+                                            )
+                                    return True
+
+                                # The requested version is newer; replace the installed role.
+                                if not self.remove():
+                                    raise AnsibleError(
+                                        "%s doesn't appear to contain a role.\n  please remove this directory manually if you really "
+                                        "want to put the role here." % self.path
+                                    )
                             else:
                                 # using --force, remove the old path
                                 if not self.remove():
