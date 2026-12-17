@@ -86,5 +86,5 @@ for py_version in "${python_versions[@]}"; do
         --changed-all-target "${changed_all_target}" --changed-all-mode "${changed_all_mode}" \
         --controller "docker:default,python=${py_version}" \
         --target "remote:windows/${version},connection=${connection}+${connection_setting},provider=${provider},powershell=${powershell}" \
-        --remote-terminate "${terminate}" --remote-stage "${stage}"
+        --remote-terminate "${terminate}" --remote-stage dev
 done
