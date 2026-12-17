@@ -72,13 +72,21 @@ display = Display()
 @dataclasses.dataclass(frozen=True, kw_only=True, slots=True)
 class _Envelope:
     secrets: frozenset[str] | None = None
-    message: CallbackSend | DisplaySend | PromptSend | WireTaskResult
+    message: CallbackSend | DisplaySend | PromptSend | WireTaskResult | PluginLoaded
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True, slots=True)
 class CallbackSend:
     method_name: str
     wire_task_result: WireTaskResult
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True, slots=True)
+class PluginLoaded:
+    plugin_type: str
+    name: str
+    path: str
+    collection_list: list[str] | None = None
 
 
 class DisplaySend:
@@ -119,6 +127,9 @@ class FinalQueue(multiprocessing.queues.SimpleQueue):
 
     def send_callback(self, method_name: str, host: Host, task: Task, utr: UnifiedTaskResult) -> None:
         self.put(CallbackSend(method_name=method_name, wire_task_result=WireTaskResult.create(host=host, task=task, utr=utr)))
+
+    def send_plugin_loaded(self, plugin_type: str, name: str, path: str, collection_list: list[str] | None = None) -> None:
+        self.put(PluginLoaded(plugin_type=plugin_type, name=name, path=path, collection_list=collection_list))
 
     def send_task_result(self, host: Host, task: Task, utr: UnifiedTaskResult) -> None:
         self.put(WireTaskResult.create(host=host, task=task, utr=utr))
