@@ -1,0 +1,2 @@
+bugfixes:
+  - vars lookup - an explicit ``default=None`` is now returned for undefined variables instead of raising an error (https://github.com/ansible/ansible/issues/88080).

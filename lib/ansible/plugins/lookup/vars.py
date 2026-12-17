@@ -85,6 +85,8 @@ class LookupModule(LookupBase):
         self.set_options(var_options=variables, direct=kwargs)
 
         default = self.get_option('default')
+        # an explicit default=None is a valid default, so check whether it was given rather than its value
+        has_default = 'default' in kwargs
 
         ret = []
 
@@ -95,7 +97,7 @@ class LookupModule(LookupBase):
             try:
                 value = variables[term]
             except KeyError:
-                if default is None:
+                if not has_default:
                     value = _jinja_bits._undef(f'No variable named {term!r} was found.')
                 else:
                     value = default
