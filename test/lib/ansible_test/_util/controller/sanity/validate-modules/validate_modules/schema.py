@@ -11,7 +11,7 @@ from ansible.module_utils.compat.version import StrictVersion
 from functools import partial
 from urllib.parse import urlparse
 
-from voluptuous import ALLOW_EXTRA, PREVENT_EXTRA, All, Any, Invalid, Length, MultipleInvalid, Required, Schema, Self, ValueInvalid, Exclusive
+from voluptuous import ALLOW_EXTRA, PREVENT_EXTRA, All, Any, Invalid, Length, MultipleInvalid, Optional, Required, Schema, Self, ValueInvalid, Exclusive
 from ansible.constants import DOCUMENTABLE_PLUGINS
 from ansible.module_utils.common.collections import is_iterable
 from ansible.module_utils.parsing.convert_bool import boolean
@@ -238,6 +238,34 @@ argument_spec_modifiers = {
     'required_if': sequence_of_sequences(min=3, max=4),
     'required_by': Schema({str: Any(list_string_types, tuple_string_types, str)}),
 }
+
+restriction_schema = Schema(
+    Any(
+        {
+            Optional('description'): doc_string,
+            Required('exclusive'): Any(list_string_types, str),
+        },
+        {
+            Optional('description'): doc_string,
+            Required('together'): Any(list_string_types, str),
+        },
+        {
+            Optional('description'): doc_string,
+            Required('one_of'): Any(list_string_types, str),
+        },
+        {
+            Optional('description'): doc_string,
+            Required('required'): Any(list_string_types, str),
+            Required('if'): str,
+            Required('equals'): object,
+        },
+        {
+            Optional('description'): doc_string,
+            Required('required'): str,
+            Required('by'): Any(list_string_types, str),
+        },
+    )
+)
 
 
 def no_required_with_default(v):
@@ -849,6 +877,7 @@ def doc_schema(module_name, for_collection=False, deprecated_module=False, plugi
         'notes': Any(None, [doc_string]),
         'seealso': Any(None, seealso_schema),
         'requirements': [doc_string],
+        'restrictions': Any(None, [restriction_schema]),
         'todo': Any(None, doc_string_or_strings),
         'options': Any(None, *list_dict_option_schema(for_collection, plugin_type)),
         'extends_documentation_fragment': Any(list_string_types, str),

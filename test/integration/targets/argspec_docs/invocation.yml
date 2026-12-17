@@ -1,0 +1,15 @@
+- hosts: testhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: invoke the controller-side validator with a no_log argument
+      argspec_docs:
+        alpha: ALPHAVISIBLEVALUE
+        state: absent
+        password: SUPERSECRETPASSWORDVALUE
+
+    - name: task-level no_log hides the whole result
+      argspec_docs:
+        alpha: TASKNOLOGVISIBLEVALUE
+        state: absent
+      no_log: true
