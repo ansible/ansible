@@ -1,0 +1,35 @@
+- hosts: localhost
+  gather_facts: no
+  tasks:
+    - name: become plugin that prompts only via /dev/tty gets the password from the PTY
+      raw: echo become-via-dev-tty
+      register: tty_become
+      vars:
+        ansible_connection: local
+        ansible_become: yes
+        ansible_become_method: dev_tty_become
+        ansible_become_password: tty-secret
+        ansible_pipelining: no
+
+    - assert:
+        that:
+          - tty_become.stdout_lines == ['become-via-dev-tty']
+          - "'tty-secret' not in tty_become.stdout"
+          - "'tty-secret' not in tty_become.stderr"
+
+    - name: wrong password fails without leaking the password
+      raw: echo should-not-run
+      register: tty_become_bad
+      ignore_errors: yes
+      vars:
+        ansible_connection: local
+        ansible_become: yes
+        ansible_become_method: dev_tty_become
+        ansible_become_password: wrong-password
+        ansible_pipelining: no
+
+    - assert:
+        that:
+          - tty_become_bad is failed
+          - "'should-not-run' not in (tty_become_bad.stdout | default(''))"
+          - "'wrong-password' not in (tty_become_bad | string)"
