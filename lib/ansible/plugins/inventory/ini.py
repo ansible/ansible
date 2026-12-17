@@ -6,6 +6,20 @@ DOCUMENTATION = """
     name: ini
     version_added: "2.4"
     short_description: Uses an Ansible INI file as inventory source.
+    options:
+      strict_extension:
+        description:
+          - Require inventory sources to have a C(.ini) extension.
+          - Currently defaults to V(False) for backwards compatibility with previous releases.
+            The default will change to V(True) in ansible-core 2.26.
+        version_added: "2.23"
+        type: bool
+        default: False
+        ini:
+           - section: inventory_plugin_ini
+             key: strict_extension
+        env:
+           - name: ANSIBLE_INVENTORY_PLUGIN_INI_STRICT_EXT
     description:
         - INI file based inventory, sections are groups or group related with special C(:modifiers).
         - Entries in sections C([group_1]) are hosts, members of the group.
@@ -73,10 +87,11 @@ host4 # same host as above, but member of 2 groups, will inherit vars from both
 """
 
 import ast
-import os
 import re
 import typing as t
 import warnings
+
+from pathlib import Path
 
 from ansible.inventory.group import to_safe_group_name
 from ansible.plugins.inventory import BaseFileInventoryPlugin
@@ -106,8 +121,23 @@ class InventoryModule(BaseFileInventoryPlugin):
         self._origin: Origin | None = None
 
     def verify_file(self, path):
-        # hardcode exclusion for TOML to prevent partial parsing of things we know we don't want
-        return super().verify_file(path) and os.path.splitext(path)[1] != '.toml'
+
+        valid = super().verify_file(path)
+        if valid and path != '/etc/ansible/hosts':  # Global default and in examples as ini since the big bang
+            ext = Path(path).suffix.lower()
+            strict_extension, origin = self.get_option_and_origin('strict_extension')
+            if strict_extension:
+                valid = ext == '.ini'
+            elif ext == '.toml':  # exclude as toml is 'inish' and can create partial updates
+                valid = False
+            elif ext != '.ini' and origin == 'default':
+                self.display.deprecated(
+                    msg=f"The ini inventory plugin will require a '.ini' extension for inventory sources.",
+                    version='2.26',
+                    help_text=f"Rename the inventory source to use a '.ini' extension or set the 'strict_extension'"
+                    " option to False to keep the current behavior.",
+                )
+        return valid
 
     def parse(self, inventory, loader, path: str, cache=True):
 
@@ -321,10 +351,10 @@ class InventoryModule(BaseFileInventoryPlugin):
 
         # Try to process anything remaining as a series of key=value pairs.
         variables = {}
-        for t in tokens[1:]:
-            if '=' not in t:
-                self._raise_error("Expected key=value host variable assignment, got: %s" % (t))
-            (k, v) = t.split('=', 1)
+        for token in tokens[1:]:
+            if '=' not in token:
+                self._raise_error(f"Expected key=value host variable assignment, got: {token}")
+            k, v = token.split('=', 1)
             variables[self._origin.tag(k)] = self._parse_value(v)
 
         return hostnames, port, variables
