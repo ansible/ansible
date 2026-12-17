@@ -585,6 +585,9 @@ def main():
     looked = 0
     has_warnings = False
     for npath in params['paths']:
+        if len(filelist) == params['limit']:
+            break
+
         try:
             if not os.path.isdir(npath):
                 raise Exception("'%s' is not a directory" % to_native(npath))
