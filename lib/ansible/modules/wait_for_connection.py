@@ -22,6 +22,7 @@ options:
   connect_timeout:
     description:
     - Maximum number of seconds to wait for a connection to happen before closing and retrying.
+    - Set to V(0) to wait without a per-attempt timeout (still bounded by O(timeout) when non-zero).
     type: int
     default: 5
   delay:
@@ -37,6 +38,7 @@ options:
   timeout:
     description:
     - Maximum number of seconds to wait for.
+    - Set to V(0) to wait indefinitely.
     type: int
     default: 600
 extends_documentation_fragment:
@@ -56,6 +58,10 @@ attributes:
     platform:
         details: As long as there is a connection plugin
         platforms: all
+notes:
+- The reported C(elapsed) value is truncated to whole seconds. Because connection
+  timeouts are whole seconds too, a failed wait can last up to one second longer
+  than O(timeout).
 seealso:
 - module: ansible.builtin.wait_for
 - module: ansible.windows.win_wait_for
