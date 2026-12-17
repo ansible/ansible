@@ -1,0 +1,2 @@
+bugfixes:
+  - split_args, unquote - A closing quote preceded by an even number of backslashes (such as an escaped backslash ``\\``) is now treated as a real closing quote instead of an escaped one (https://github.com/ansible/ansible/issues/88041).
