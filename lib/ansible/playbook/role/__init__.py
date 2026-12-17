@@ -399,7 +399,7 @@ class Role(Base, Conditional, Taggable, CollectionSearch, Delegatable):
                 },
             },
             'name': task_name,
-            'tags': ['always'],
+            'tags': ['always'] if not self.tags else [],
         }
 
     def _load_role_yaml(self, subdir, main=None, allow_dir=False):
@@ -658,7 +658,7 @@ class Role(Base, Conditional, Taggable, CollectionSearch, Delegatable):
         eor_task.action = 'meta'
         eor_task.args = {'_raw_params': 'role_complete'}
         eor_task.implicit = True
-        eor_task.tags = ['always']
+        eor_task.always_run = True
         eor_task.when = True
 
         eor_block.block = [eor_task]
