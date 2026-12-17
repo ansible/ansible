@@ -76,7 +76,7 @@ from ansible import _internal  # do not remove or defer; ensures controller-spec
 
 _internal.setup()
 
-from ansible.errors import AnsibleError, ExitCode
+from ansible.errors import AnsibleError, AnsibleOptionsError, ExitCode
 
 try:
     from ansible import constants as C
@@ -407,6 +407,10 @@ class CLI(ABC):
                     options.listofhosts = options.listofhosts.split(',')
                 return options
         """
+
+        # '-check' parses as '-c heck'; the CLI connection has the lowest precedence, so it may never be resolved and the run would not be in check mode
+        if getattr(options, 'connection', None) == 'heck':
+            raise AnsibleOptionsError('Unknown connection plugin "heck". Did you mean to run --check?')
 
         # process tags
         if hasattr(options, 'tags') and not options.tags:
