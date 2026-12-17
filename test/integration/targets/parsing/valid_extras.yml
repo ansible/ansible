@@ -1,0 +1,9 @@
+- name: verify extra vars are usable as variables
+  hosts: testhost
+  gather_facts: false
+  tasks:
+    - name: ensure valid extra vars do not create a _raw_params variable
+      assert:
+        that:
+          - _raw_params is not defined
+          - valid == "as string"
