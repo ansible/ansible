@@ -32,14 +32,16 @@ from ansible.errors import AnsibleError, AnsibleOptionsError, AnsibleParserError
 from ansible.module_utils.common.text.converters import to_native, to_text
 from ansible.module_utils.common.collections import is_sequence
 from ansible.module_utils.common.yaml import yaml_dump
+from ansible.module_utils.datatag import native_type_name
 from ansible.parsing.plugin_docs import read_docstub
 from ansible.parsing.yaml.dumper import AnsibleDumper
 from ansible.parsing.yaml.loader import AnsibleLoader
+from ansible.playbook.base import FieldAttributeBase
 from ansible._internal._yaml._loader import AnsibleInstrumentedLoader
 from ansible.plugins.list import _list_plugins_with_info, _PluginDocMetadata
 from ansible.plugins.loader import action_loader, fragment_loader
 from ansible.utils.collection_loader import AnsibleCollectionConfig, AnsibleCollectionRef
-from ansible.utils.collection_loader._collection_finder import _get_collection_name_from_path
+from ansible.module_utils._internal._collection_loader._collection_finder import _get_collection_name_from_path
 from ansible.utils.color import stringc
 from ansible.utils.display import Display
 from ansible.utils.plugin_docs import get_plugin_docs, get_docstring, get_versioned_doclink
@@ -52,7 +54,7 @@ display = Display()
 
 TARGET_OPTIONS = C.DOCUMENTABLE_PLUGINS + ('role', 'keyword',)
 PB_OBJECTS = ['Play', 'Role', 'Block', 'Task', 'Handler']
-PB_LOADED = {}
+PB_LOADED: dict[str, FieldAttributeBase] = {}
 SNIPPETS = ['inventory', 'lookup', 'module']
 
 # hardcoded from ascii values
@@ -211,7 +213,7 @@ class RoleMixin(object):
                             # select first-found role
                             if entry not in found_names:
                                 found_names.add(entry)
-                                # None here stands for 'colleciton', which stand alone roles dont have
+                                # None here stands for 'collection', which stand alone roles dont have
                                 # makes downstream code simpler by having same structure as collection roles
                                 found.add((entry, None, role_path))
                         # only read first existing spec
@@ -1195,7 +1197,13 @@ class DocCLI(CLI, RoleMixin):
             if not doc or not isinstance(doc, dict):
                 desc = 'UNDOCUMENTED'
             else:
-                desc = doc.get('short_description', 'INVALID SHORT DESCRIPTION').strip()
+                short_description = doc.get('short_description', 'INVALID SHORT DESCRIPTION')
+
+                if isinstance(short_description, str):
+                    desc = short_description.strip()
+                else:
+                    display.warning(f"{plugin} short_description must be a string, not a {native_type_name(short_description)}.")
+                    desc = 'INVALID SHORT DESCRIPTION'
 
             descs[plugin] = desc
 
@@ -1310,7 +1318,7 @@ class DocCLI(CLI, RoleMixin):
                     for ignore in DocCLI.IGNORE:
                         for item in conf[config]:
                             if display.verbosity > 0 and 'version_added' in item:
-                                item['added_in'] = DocCLI._format_version_added(item['version_added'], item.get('version_added_colleciton', 'ansible-core'))
+                                item['added_in'] = DocCLI._format_version_added(item['version_added'], item.get('version_added_collection', 'ansible-core'))
                             if ignore in item:
                                 del item[ignore]
 

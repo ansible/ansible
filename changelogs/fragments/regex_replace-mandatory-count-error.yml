@@ -1,0 +1,4 @@
+bugfixes:
+  - regex_replace filter - the error raised when ``mandatory_count`` does not
+    match now reports the actual number of matches instead of the value of the
+    ``count`` argument.

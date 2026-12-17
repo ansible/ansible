@@ -21,17 +21,6 @@ if 1 <= len(sys.argv) <= 2 and os.path.basename(sys.argv[0]) == "ansible" and os
     _ssh_askpass.main()
 
 
-# Used for determining if the system is running a new enough python version
-# and should only restrict on our documented minimum versions
-_PY_MIN = (3, 13)
-
-if sys.version_info < _PY_MIN:
-    raise SystemExit(
-        f"ERROR: Ansible requires Python {'.'.join(map(str, _PY_MIN))} or newer on the controller. "
-        f"Current version: {''.join(sys.version.splitlines())}"
-    )
-
-
 def check_blocking_io():
     """Check stdin/stdout/stderr to make sure they are using blocking IO."""
     handles = []
@@ -116,7 +105,7 @@ from ansible.parsing.vault import PromptVaultSecret, get_file_vault_secret, Vaul
 from ansible.plugins.loader import add_all_plugin_dirs, init_plugin_loader
 from ansible.release import __version__
 from ansible.utils.collection_loader import AnsibleCollectionConfig
-from ansible.utils.collection_loader._collection_finder import _get_collection_name_from_path
+from ansible.module_utils._internal._collection_loader._collection_finder import _get_collection_name_from_path
 from ansible.utils.path import unfrackpath
 from ansible.vars.manager import VariableManager
 from ansible.module_utils._internal import _deprecator

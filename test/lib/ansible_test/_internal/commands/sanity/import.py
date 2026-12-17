@@ -19,7 +19,6 @@ from . import (
 
 from ...constants import (
     CONTROLLER_MIN_PYTHON_VERSION,
-    REMOTE_ONLY_PYTHON_VERSIONS,
 )
 
 from ...test import (
@@ -31,7 +30,6 @@ from ...target import (
 )
 
 from ...util import (
-    cache,
     SubprocessError,
     display,
     parse_to_list_of_dict,
@@ -41,7 +39,6 @@ from ...util import (
 
 from ...util_common import (
     ResultType,
-    create_temp_dir,
 )
 
 from ...ansible_util import (
@@ -109,14 +106,7 @@ class ImportTest(SanityMultipleVersion):
             ('module', _get_module_test(True)),
             ('plugin', _get_module_test(False)),
         ):
-            if import_type == 'plugin' and python.version in REMOTE_ONLY_PYTHON_VERSIONS:
-                # Plugins are not supported on remote-only Python versions.
-                # However, the collection loader is used by the import sanity test and unit tests on remote-only Python versions.
-                # To support this, it is tested as a plugin, but using a venv which installs no requirements.
-                # Filtering of paths relevant to the Python version tested has already been performed by filter_remote_targets.
-                venv_type = 'empty'
-            else:
-                venv_type = import_type
+            venv_type = import_type
 
             data = '\n'.join([path for path in paths if test(path)])
 
@@ -149,7 +139,6 @@ class ImportTest(SanityMultipleVersion):
                     SANITY_EXTERNAL_PYTHON=external_python.path,
                     SANITY_YAML_TO_JSON=os.path.join(ANSIBLE_TEST_TOOLS_ROOT, 'yaml_to_json.py'),
                     ANSIBLE_CONTROLLER_MIN_PYTHON_VERSION=CONTROLLER_MIN_PYTHON_VERSION,
-                    PYTHONPATH=':'.join((get_ansible_test_python_path(), env["PYTHONPATH"])),
                 )
 
             if args.prime_venvs:
@@ -195,13 +184,3 @@ class ImportTest(SanityMultipleVersion):
             return SanityFailure(self.name, messages=results, python_version=python.version)
 
         return SanitySuccess(self.name, python_version=python.version)
-
-
-@cache
-def get_ansible_test_python_path() -> str:
-    """
-    Return a directory usable for PYTHONPATH, containing only the ansible-test collection loader.
-    The temporary directory created will be cached for the lifetime of the process and cleaned up at exit.
-    """
-    python_path = create_temp_dir(prefix='ansible-test-')
-    return python_path

@@ -21,6 +21,7 @@ import os
 
 from ansible import constants as C
 from ansible import context
+from ansible.errors import ExitCode
 from ansible.executor.task_queue_manager import TaskQueueManager, AnsibleEndPlay
 from ansible.module_utils.common.text.converters import to_text
 from ansible.module_utils.parsing.convert_bool import boolean
@@ -30,7 +31,7 @@ from ansible.playbook import Playbook
 from ansible._internal._templating._engine import TemplateEngine
 from ansible.utils.helpers import pct_to_int
 from ansible.utils.collection_loader import AnsibleCollectionConfig
-from ansible.utils.collection_loader._collection_finder import _get_collection_name_from_path, _get_collection_playbook_path
+from ansible.module_utils._internal._collection_loader._collection_finder import _get_collection_name_from_path, _get_collection_playbook_path
 from ansible.utils.path import makedirs_safe
 from ansible.utils.display import Display
 from ansible.errors import AnsibleError, AnsiblePromptInterrupt, AnsiblePromptNoninteractive
@@ -307,6 +308,7 @@ class PlaybookExecutor:
                 " Note: --start-at-task can only follow static includes."
                 % context.CLIARGS['start_at_task']
             )
+            result = ExitCode.GENERIC_ERROR
 
         return result
 

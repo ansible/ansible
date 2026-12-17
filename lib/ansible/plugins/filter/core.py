@@ -27,7 +27,7 @@ from jinja2.environment import Environment
 
 from ansible._internal._templating import _lazy_containers
 from ansible.errors import AnsibleFilterError, AnsibleTypeError, AnsibleTemplatePluginError
-from ansible.module_utils._internal._secrets import _STRIP_CHARS as _SECRET_STRIP_CHARS, _MINIMUM_SECRET_LENGTH as _SECRET_MINIMUM_LENGTH
+from ansible.module_utils._internal._secrets import _STRIP_CHARS as _SECRET_STRIP_CHARS
 from ansible.module_utils.datatag import native_type_name
 from ansible.module_utils.common.json import get_encoder, get_decoder
 from ansible.module_utils.common.text.converters import to_bytes, to_native, to_text
@@ -63,9 +63,8 @@ def register_secret(
 
         return secret
 
-    trimmed_secret = secret.strip(_SECRET_STRIP_CHARS)
-    if len(trimmed_secret) < _SECRET_MINIMUM_LENGTH:
-        msg = f"Secret must be at least {_SECRET_MINIMUM_LENGTH} characters long after trimming whitespace"
+    if not secret.strip(_SECRET_STRIP_CHARS):
+        msg = "Secret must not be empty after trimming whitespace"
         if validation_action == 'error':
             raise AnsibleTemplatePluginError(msg, show_content=False)
         elif validation_action == 'warn':
@@ -216,8 +215,7 @@ def regex_replace(value='', pattern='', replacement='', ignorecase=False, multil
     _re = re.compile(pattern, flags=flags)
     (output, subs) = _re.subn(replacement, value, count=count)
     if mandatory_count and mandatory_count != subs:
-        raise AnsibleFilterError("'%s' should match %d times, but matches %d times in '%s'"
-                                 % (pattern, mandatory_count, count, value))
+        raise AnsibleFilterError(f"'{pattern}' should match {mandatory_count} times, but matches {subs} times in '{value}'")
     return output
 
 
