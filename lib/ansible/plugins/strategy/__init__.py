@@ -92,8 +92,9 @@ def _dupe_vars_per_item[TI, VT](item_list: list[TI], variables: VT) -> _c.Iterat
     """
     Generate ``(item, variables)`` pairs, isolating mutable data per item, avoiding shared refs.
     """
+    need_dupes = len(item_list) > 1
     for target_item in item_list:
-        if len(item_list) > 1:
+        if need_dupes:
             yield target_item, module_response_deepcopy(variables)
         else:
             yield target_item, variables
