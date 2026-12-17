@@ -1177,11 +1177,11 @@ class User(object):
             try:
                 shadow_info = getspnam(to_bytes(self.name))
             except ValueError:
-                return None, '', ''
-
-            min_needs_change &= self.password_expire_min != shadow_info.sp_min
-            max_needs_change &= self.password_expire_max != shadow_info.sp_max
-            warn_needs_change &= self.password_expire_warn != shadow_info.sp_warn
+                pass
+            else:
+                min_needs_change &= self.password_expire_min != shadow_info.sp_min
+                max_needs_change &= self.password_expire_max != shadow_info.sp_max
+                warn_needs_change &= self.password_expire_warn != shadow_info.sp_warn
 
         if not (min_needs_change or max_needs_change or warn_needs_change):
             return (None, '', '')  # target state already reached
