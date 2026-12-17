@@ -48,6 +48,18 @@ options:
     default: 'first'
     type: str
     version_added: "2.8"
+  upgrades:
+    description:
+      - Add pending upgrade information to each package entry in C(ansible_facts.packages).
+      - When enabled, the C(available_version) key is added to each package entry that has a pending upgrade.
+      - Upgrade detection is not supported for all package managers, those that lack support will
+        omit the key and issue a warning.
+      - This option does not refresh the package manager repo data. For the latest data
+        refresh the repo information beforehand (for example with C(apt-get update)
+        or C(dnf makecache)).
+    type: bool
+    default: false
+    version_added: "2.23"
 version_added: "2.5"
 requirements:
     - See details per package manager in the O(manager) option.
@@ -83,6 +95,16 @@ EXAMPLES = """
     msg: "{{ ansible_facts.packages['foobar'] | length }} versions of foobar are installed!"
   when: "'foobar' in ansible_facts.packages"
 
+- name: Gather the package facts including pending upgrades
+  ansible.builtin.package_facts:
+    upgrades: true
+
+- name: Report packages with a pending upgrade
+  ansible.builtin.debug:
+    msg: "{{ item.key }} {{ item.value[0].version }} -> {{ item.value[0].available_version }}"
+  loop: "{{ ansible_facts.packages | dict2items }}"
+  when: (item.value[0].available_version | default(none)) is not none
+
 """
 
 RETURN = """
@@ -111,6 +133,14 @@ ansible_facts:
         source:
           description: Where information on the package came from.
           returned: always
+          type: str
+        available_version:
+          description:
+            - The version available for upgrade, as reported by the package manager.
+            - For RPM based managers this can include the epoch and release as C(epoch:version-release).
+            - Only present when O(upgrades=true), the package manager supports
+              upgrade detection, and the package has a pending upgrade.
+          returned: when O(upgrades=true), supported by the package manager, and the package has a pending upgrade
           type: str
       sample: |-
         {
@@ -266,9 +296,18 @@ ALIASES = {
 }
 
 
+def add_upgrade_info(packages_found, available_upgrades):
+    for pkg_name, pkg_details in packages_found.items():
+        available_version = available_upgrades.get(pkg_name)
+        if available_version is not None:
+            for details in pkg_details:
+                details['available_version'] = available_version
+
+
 class RPM(CLIMgr):
 
     CLI = 'rpm'
+    REPO_MANAGERS = ('dnf5', 'dnf', 'zypper', 'yum')
 
     @staticmethod
     def _none(v):
@@ -298,6 +337,93 @@ class RPM(CLIMgr):
             'arch': self._none(arch),
         }
 
+    def get_upgrades(self):
+        # The rpm database has no information about available versions, so a repository aware
+        # tool is required. Prefer the manager requested by the user, then the detected order.
+        if self.requested_manager in self.REPO_MANAGERS:
+            managers = [self.requested_manager] + [mgr for mgr in self.REPO_MANAGERS if mgr != self.requested_manager]
+        else:
+            managers = list(self.REPO_MANAGERS)
+
+        errors = []
+        for candidate in managers:
+            cli_path = module.get_bin_path(candidate, required=False)
+            if not cli_path:
+                continue
+
+            try:
+                if candidate in ('dnf', 'dnf5'):
+                    return self._dnf_upgradable(cli_path)
+                if candidate == 'zypper':
+                    return self._zypper_upgradable(cli_path)
+                return self._yum_upgradable(cli_path)
+            except Exception as e:
+                errors.append(f'{candidate}: {to_native(e)}')
+
+        if errors:
+            raise Exception(f'Unable to query pending upgrades: {"; ".join(errors)}')
+
+        raise Exception(f'Unable to find a repository aware package manager ({", ".join(self.REPO_MANAGERS)})')
+
+    @staticmethod
+    def _dnf_upgradable(cli_path):
+        queryformat = '%{name}|%{epoch}|%{version}|%{release}|%{arch}\\n'
+        rc, out, err = module.run_command(
+            [cli_path, '-q', '-C', 'repoquery', '--upgrades', '--queryformat', queryformat],
+            handle_exceptions=False,
+        )
+        if rc != 0:
+            raise Exception(f'Unable to query pending upgrades rc={rc}: {to_native(err)}')
+
+        upgradable = {}
+        for line in out.splitlines():
+            fields = line.split('|')
+            if len(fields) != 5:
+                continue
+            name, epoch, version, release, _arch = fields
+            evr = f'{version}-{release}' if epoch in ('', '0', '(none)') else f'{epoch}:{version}-{release}'
+            upgradable[name] = evr
+        return upgradable
+
+    @staticmethod
+    def _zypper_upgradable(cli_path):
+        locale = get_best_parsable_locale(module)
+        rc, out, err = module.run_command(
+            [cli_path, '--quiet', '--non-interactive', '--no-refresh', 'list-updates'],
+            environ_update=dict(LC_ALL=locale),
+            handle_exceptions=False,
+        )
+        if rc != 0:
+            raise Exception(f'Unable to query pending upgrades rc={rc}: {to_native(err)}')
+
+        name_idx, version_idx = 2, 4
+        upgradable = {}
+        for line in out.splitlines():
+            fields = [field.strip() for field in line.split('|')]
+            if fields[0] == 'S' and 'Name' in fields and 'Available Version' in fields:
+                name_idx = fields.index('Name')
+                version_idx = fields.index('Available Version')
+                continue
+            if len(fields) <= max(name_idx, version_idx):
+                continue
+            if not fields[name_idx]:
+                continue
+            upgradable[fields[name_idx]] = fields[version_idx]
+        return upgradable
+
+    @staticmethod
+    def _yum_upgradable(cli_path):
+        rc, out, err = module.run_command([cli_path, '-q', '-C', 'check-update'], handle_exceptions=False)
+        if rc not in (0, 100):
+            raise Exception(f'Unable to query pending upgrades rc={rc}: {to_native(err)}')
+
+        upgradable = {}
+        for line in out.splitlines():
+            match = re.match(r'^(\S+)\.\S+\s+(\S+)\s+\S+$', line)
+            if match:
+                upgradable[match.group(1)] = match.group(2)
+        return upgradable
+
 
 class APT(RespawningLibMgr):
 
@@ -324,6 +450,18 @@ class APT(RespawningLibMgr):
     def get_package_details(self, package):
         ac_pkg = self.pkg_cache[package].installed
         return dict(name=package, version=ac_pkg.version, arch=ac_pkg.architecture, category=ac_pkg.section, origin=ac_pkg.origins[0].origin)
+
+    def get_upgrades(self):
+        cache = self.pkg_cache
+        upgradable = {}
+        for name in cache.keys():
+            package = cache[name]
+            if not package.is_installed or not package.is_upgradable:
+                continue
+            candidate = package.candidate
+            if candidate is not None:
+                upgradable[name] = candidate.version
+        return upgradable
 
 
 class PACMAN(CLIMgr):
@@ -363,6 +501,19 @@ class PACMAN(CLIMgr):
             'arch': raw_pkg_details['Architecture'],
             'provides': provides,
         }
+
+    def get_upgrades(self):
+        locale = get_best_parsable_locale(module)
+        rc, out, err = module.run_command([self._cli, '-Qu'], environ_update=dict(LC_ALL=locale), handle_exceptions=False)
+        if rc not in (0, 1):
+            raise Exception(f'Unable to query pending upgrades rc={rc}: {to_native(err)}')
+
+        upgradable = {}
+        for line in out.splitlines():
+            match = re.match(r'^(\S+)\s+\S+\s+->\s+(\S+)$', line)
+            if match:
+                upgradable[match.group(1)] = match.group(2)
+        return upgradable
 
 
 class PKG(CLIMgr):
@@ -408,6 +559,25 @@ class PKG(CLIMgr):
 
         return pkg
 
+    def get_upgrades(self):
+        locale = get_best_parsable_locale(module)
+        # -U prevents pkg from refreshing the repository catalogue.
+        rc, out, err = module.run_command(
+            [self._cli, 'version', '-v', '-l', '<', '-R', '-U'],
+            environ_update=dict(LC_ALL=locale),
+            handle_exceptions=False,
+        )
+        if rc != 0:
+            raise Exception(f'Unable to query pending upgrades rc={rc}: {to_native(err)}')
+
+        upgradable = {}
+        for line in out.splitlines():
+            match = re.match(r'^(\S+)\s+<\s+needs updating \(\S+ has (\S+)\)', line)
+            if match:
+                name = match.group(1).rsplit('-', 1)[0]
+                upgradable[name] = match.group(2)
+        return upgradable
+
 
 class PORTAGE(CLIMgr):
 
@@ -428,16 +598,41 @@ class APK(CLIMgr):
 
     CLI = 'apk'
 
+    def __init__(self):
+        self._installed = []
+        super(APK, self).__init__()
+
     def list_installed(self):
         cmd = [self._cli, 'query', '--installed', '--fields', 'name,version', '--format', 'json', '*']
         rc, out, err = module.run_command(cmd, handle_exceptions=False)
         if rc != 0:
             raise Exception(f"Unable to list packages rc={rc} : {err}")
-        return json.loads(out)
+        self._installed = json.loads(out)
+        return self._installed
 
     def get_package_details(self, package):
         version, release = package.get('version', '').rsplit("-", 1)
         return {'name': package.get('name', ''), 'version': version, 'release': release}
+
+    def get_upgrades(self):
+        # Alpine versions include the package revision, so map the full name-version back to the package name.
+        installed = {
+            f"{package.get('name', '')}-{package.get('version', '')}": package.get('name', '')
+            for package in self._installed
+        }
+        if not installed:
+            return {}
+
+        rc, out, err = module.run_command([self._cli, 'version', '-l', '<'], handle_exceptions=False)
+        if rc != 0:
+            raise Exception(f'Unable to query pending upgrades rc={rc}: {to_native(err)}')
+
+        upgradable = {}
+        for line in out.splitlines():
+            match = re.match(r'^(\S+)\s+<\s+(\S+)', line)
+            if match and match.group(1) in installed:
+                upgradable[installed[match.group(1)]] = match.group(2)
+        return upgradable
 
 
 class PKG_INFO(CLIMgr):
@@ -476,12 +671,14 @@ def main():
 
     # choices are not set for 'manager' as they are computed dynamically and validated below instead of in argspec
     module = AnsibleModule(argument_spec=dict(manager={'type': 'list', 'elements': 'str', 'default': ['auto']},
-                                              strategy={'choices': ['first', 'all'], 'default': 'first'}),
+                                              strategy={'choices': ['first', 'all'], 'default': 'first'},
+                                              upgrades={'type': 'bool', 'default': False}),
                            supports_check_mode=True)
     packages = {}
     results = {'ansible_facts': {}}
     managers = [x.lower() for x in module.params['manager']]
     strategy = module.params['strategy']
+    upgrades = module.params['upgrades']
 
     if 'auto' in managers:
         # keep order from user, we do dedupe below
@@ -503,6 +700,9 @@ def main():
         if strategy == 'first' and found:
             break
 
+        # keep the manager requested by the user, aliases are resolved to their implementation below
+        requested_pkgmgr = pkgmgr
+
         # substitute aliases for aliased
         for aliased in ALIASES.keys():
             if pkgmgr in ALIASES[aliased]:
@@ -516,6 +716,7 @@ def main():
         seen.add(pkgmgr)
 
         manager = PKG_MANAGERS[pkgmgr]()
+        manager.requested_manager = requested_pkgmgr
         try:
             packages_found = {}
             if manager.is_available(handle_exceptions=False):
@@ -523,6 +724,17 @@ def main():
                     packages_found = manager.get_packages()
                 except Exception as e:
                     module.warn('Failed to retrieve packages with %s: %s' % (pkgmgr, to_text(e)))
+
+            if packages_found and upgrades:
+                try:
+                    available_upgrades = manager.get_upgrades()
+                except Exception as e:
+                    module.warn(f'Failed to retrieve pending upgrades with {pkgmgr}: {to_text(e)}')
+                else:
+                    if available_upgrades is None:
+                        module.warn(f'Package manager {pkgmgr} does not support pending upgrade detection')
+                    else:
+                        add_upgrade_info(packages_found, available_upgrades)
 
             # only consider 'found' if it results in something
             if packages_found:
