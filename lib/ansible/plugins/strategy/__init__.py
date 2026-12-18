@@ -50,6 +50,7 @@ from ansible._internal._templating._engine import TemplateEngine
 from ansible.utils.display import Display
 from ansible.utils.fqcn import add_internal_fqcns
 from ansible.utils.sentinel import Sentinel
+from ansible.vars.clean import module_response_deepcopy
 from ansible._internal import _task, _rpc_host
 
 if t.TYPE_CHECKING:
@@ -85,6 +86,18 @@ def _get_item_vars(utr: _task.UnifiedTaskResult, task: Task) -> dict[str, object
             item_vars['ansible_loop'] = utr.loop_extended
 
     return item_vars
+
+
+def _dupe_vars_per_item[TI, VT](item_list: list[TI], variables: VT) -> _c.Iterator[tuple[TI, VT]]:
+    """
+    Generate ``(item, variables)`` pairs, isolating mutable data per item, avoiding shared refs.
+    """
+    need_dupes = len(item_list) > 1
+    for target_item in item_list:
+        if need_dupes:
+            yield target_item, module_response_deepcopy(variables)
+        else:
+            yield target_item, variables
 
 
 def results_thread_main(strategy: StrategyBase) -> None:
@@ -671,20 +684,21 @@ class StrategyBase:
 
                         # Apply changes from register_host_variables to variable manager in sorted order,
                         # to ensure consistent variable precedence based on layer.
+                        # Dupe vars per host to avoid references being copied across hosts and ensure variable isolation.
                         for variable_layer, variables in sorted(result_utr.pending_changes.register_host_variables.items()):
                             match variable_layer:
                                 case _task.VariableLayer.REGISTER_VARS:
-                                    for target_host in original_host_list:
-                                        self._variable_manager.set_nonpersistent_facts(target_host, variables)
+                                    for target_host, host_variables in _dupe_vars_per_item(original_host_list, variables):
+                                        self._variable_manager.set_nonpersistent_facts(target_host, host_variables)
                                 case _task.VariableLayer.CACHEABLE_FACT:
-                                    for target_host in potentially_delegated_host_list:
-                                        self._variable_manager.set_host_facts(target_host, variables)
+                                    for target_host, host_variables in _dupe_vars_per_item(potentially_delegated_host_list, variables):
+                                        self._variable_manager.set_host_facts(target_host, host_variables)
                                 case _task.VariableLayer.EPHEMERAL_FACT:
-                                    for target_host in potentially_delegated_host_list:
-                                        self._variable_manager.set_nonpersistent_facts(target_host, variables)
+                                    for target_host, host_variables in _dupe_vars_per_item(potentially_delegated_host_list, variables):
+                                        self._variable_manager.set_nonpersistent_facts(target_host, host_variables)
                                 case _task.VariableLayer.INCLUDE_VARS:
-                                    for target_host in potentially_delegated_host_list:
-                                        for var_name, var_value in variables.items():
+                                    for target_host, host_variables in _dupe_vars_per_item(potentially_delegated_host_list, variables):
+                                        for var_name, var_value in host_variables.items():
                                             self._variable_manager.set_host_variable(target_host, var_name, var_value)
                                 case _:
                                     raise NotImplementedError(f"Unsupported variable layer: {variable_layer}")
@@ -724,8 +738,9 @@ class StrategyBase:
             if task_result.utr.registered_values:
                 host_list = self.get_task_hosts(iterator, original_host, original_task)
 
-                for target_host in host_list:
-                    self._variable_manager.set_nonpersistent_facts(target_host, task_result.utr.registered_values)
+                # Dupe vars per host to avoid references being copied across hosts and ensure variable isolation.
+                for target_host, registered_values in _dupe_vars_per_item(host_list, task_result.utr.registered_values):
+                    self._variable_manager.set_nonpersistent_facts(target_host, registered_values)
 
             self._pending_results -= 1
 

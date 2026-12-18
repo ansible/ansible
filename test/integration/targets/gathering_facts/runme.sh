@@ -9,7 +9,8 @@ ansible-playbook ansible_facts_as_task_vars.yml -i ../../inventory "$@"
 ansible-playbook test_gathering_facts.yml -i inventory -e output_dir="$OUTPUT_DIR" -v "$@"
 #ANSIBLE_CACHE_PLUGIN=base ansible-playbook test_gathering_facts.yml -i inventory -v "$@"
 
-ANSIBLE_GATHERING=smart ansible-playbook test_run_once.yml -i inventory -v "$@"
+# the xros_host cache plugin fails the run when run_once variable data is shared between hosts
+ANSIBLE_GATHERING=smart ANSIBLE_CACHE_PLUGINS=cache_plugins ANSIBLE_CACHE_PLUGIN=xros_host ansible-playbook test_run_once.yml -i inventory -v "$@"
 
 # ensure clean_facts is working properly
 ansible-playbook test_prevent_injection.yml -i inventory -v "$@"
