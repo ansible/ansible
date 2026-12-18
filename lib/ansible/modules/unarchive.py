@@ -93,6 +93,15 @@ options:
     elements: str
     default: []
     version_added: "2.1"
+  mode:
+    description:
+      - The permissions to apply to extracted files and directories.
+      - If you omit O(mode), the extraction tool determines the permissions.
+        It can restore permissions stored in the archive, even when replacing an existing file.
+        The result can depend on the archive format, the extracting user's privileges, and the user's C(umask).
+      - To enforce specific permissions, use a quoted octal value such as V('0750') or a symbolic mode such as V(go-w).
+        Ansible applies the mode after extraction.
+    type: raw
   remote_src:
     description:
       - Set to V(true) to indicate the archived file is already on the remote system and not local to the Ansible controller.
