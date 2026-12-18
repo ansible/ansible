@@ -1,0 +1,2 @@
+bugfixes:
+  - slurp - the error message for unexpected ``OSError`` failures now includes the source path instead of the literal ``{source}`` placeholder.

@@ -211,7 +211,23 @@
           - fail_to_read_wrong_encoding_file.msg == 'Not all paths examined, check warnings for details'
           - >-
               fail_to_read_wrong_encoding_file.skipped_paths[remote_tmp_dir_test] ==
-              ("Failed to read the file %s/hello_world.gbk due to an encoding error. current encoding: utf-8" % (remote_tmp_dir_test))
+              ("Failed to decode the file '%s/hello_world.gbk' with encoding: utf-8" % (remote_tmp_dir_test))
+
+- name: read a gbk file with no encoding specified (uses locale default)
+  find:
+    paths: "{{ remote_tmp_dir_test }}"
+    patterns: "*.gbk"
+    contains: "你好世界"
+  register: fail_to_read_default_encoding
+
+- name: Verify error message shows locale encoding name
+  vars:
+    error_pattern: 'Failed to decode the file .+ with encoding: .+ \(Python default\)'
+  assert:
+    that:
+      - fail_to_read_default_encoding.msg == 'Not all paths examined, check warnings for details'
+      - fail_to_read_default_encoding.skipped_paths[remote_tmp_dir_test] is search("^" + error_pattern + "$")
+      - fail_to_read_default_encoding.warnings | select('search', error_pattern) | list | length >= 1
 
 - name: read a gbk file by gbk
   find:
@@ -444,6 +460,141 @@
       - remote_tmp_dir_test + "/astest/.hidden.txt" in astest_list
       - '"checksum" in result.files[0]'
 
+- name: make directories for prune tests
+  file:
+    path: "{{ remote_tmp_dir_test }}/prune_test/{{ item }}"
+    state: directory
+  loop:
+    - keep
+    - skipme
+
+- name: make files for prune tests
+  copy:
+    dest: "{{ remote_tmp_dir_test }}/prune_test/{{ item }}"
+    content: 'data'
+  loop:
+    - keep/a.txt
+    - skipme/b.txt
+
+- name: find without prune
+  find:
+    paths: "{{ remote_tmp_dir_test }}/prune_test"
+    recurse: true
+  register: no_prune
+
+- name: find with prune
+  find:
+    paths: "{{ remote_tmp_dir_test }}/prune_test"
+    recurse: true
+    prune:
+      - "{{ remote_tmp_dir_test }}/prune_test/skipme"
+  register: with_prune
+
+- name: assert prune skipped the directory
+  assert:
+    that:
+      - no_prune.matched == 2
+      - with_prune.matched == 1
+      - with_prune.files[0].path == remote_tmp_dir_test ~ '/prune_test/keep/a.txt'
+      - with_prune.examined < no_prune.examined
+
+- name: find with prune given as a path with a trailing slash
+  find:
+    paths: "{{ remote_tmp_dir_test }}/prune_test"
+    recurse: true
+    prune:
+      - "{{ remote_tmp_dir_test }}/prune_test/skipme/"
+  register: prune_slash
+
+- name: assert trailing slash is handled
+  assert:
+    that:
+      - prune_slash.matched == 1
+      - prune_slash.files[0].path == remote_tmp_dir_test ~ '/prune_test/keep/a.txt'
+
+- name: find directories with prune
+  find:
+    paths: "{{ remote_tmp_dir_test }}/prune_test"
+    recurse: true
+    file_type: directory
+    prune:
+      - "{{ remote_tmp_dir_test }}/prune_test/skipme"
+  register: prune_dirs
+
+- name: assert the pruned directory is not listed
+  assert:
+    that:
+      - prune_dirs.files | map(attribute='path') | list == [remote_tmp_dir_test ~ '/prune_test/keep']
+
+- name: find with a prune path that does not exist
+  find:
+    paths: "{{ remote_tmp_dir_test }}/prune_test"
+    recurse: true
+    prune:
+      - "{{ remote_tmp_dir_test }}/prune_test/does_not_exist"
+  register: prune_missing
+
+- name: assert nothing was pruned and no error occurred
+  assert:
+    that:
+      - prune_missing is success
+      - prune_missing.matched == 2
+
+- name: find with every subdirectory pruned
+  find:
+    paths: "{{ remote_tmp_dir_test }}/prune_test"
+    recurse: true
+    prune:
+      - "{{ remote_tmp_dir_test }}/prune_test/keep"
+      - "{{ remote_tmp_dir_test }}/prune_test/skipme"
+  register: prune_all
+
+- name: assert everything was pruned
+  assert:
+    that:
+      - prune_all.matched == 0
+
+- name: make a directory that will be both searched and pruned
+  file:
+    path: "{{ remote_tmp_dir_test }}/prune_root/skipme"
+    state: directory
+
+- name: put a file inside it
+  copy:
+    content: "data\n"
+    dest: "{{ remote_tmp_dir_test }}/prune_root/skipme/f.txt"
+
+- name: search skipme while also pruning skipme
+  find:
+    paths:
+      - "{{ remote_tmp_dir_test }}/prune_root/skipme"
+    recurse: true
+    prune:
+      - "{{ remote_tmp_dir_test }}/prune_root/skipme"
+  register: root_prune
+
+- name: assert a pruned search root returns nothing
+  vars:
+    warning_pattern: 'Skipping search path .* because it is also listed in prune'
+  assert:
+    that:
+      - root_prune.matched == 0
+      - root_prune.examined == 0
+      - root_prune.warnings | select('search', warning_pattern) | list | length == 1
+
+- name: find with a prune path containing .. segments
+  find:
+    paths: "{{ remote_tmp_dir_test }}/prune_test"
+    recurse: true
+    prune:
+      - "{{ remote_tmp_dir_test }}/prune_test/keep/../skipme"
+  register: prune_dotdot
+
+- name: assert .. segments are normalized
+  assert:
+    that:
+      - prune_dotdot.matched == 1
+
 # Test permission error is correctly handled by find module
 - vars:
     test_dir: /tmp/permission_test
@@ -491,8 +642,8 @@
           - permission_issue is success
           - not permission_issue.changed
           - permission_issue.skipped_paths|length == 1
-          - "'{{ test_dir }}/readable/1-unreadable' in permission_issue.skipped_paths"
-          - "'Permission denied' in permission_issue.skipped_paths['{{ test_dir }}/readable/1-unreadable']"
+          - (test_dir + '/readable/1-unreadable') in permission_issue.skipped_paths
+          - "'Permission denied' in permission_issue.skipped_paths[test_dir + '/readable/1-unreadable']"
           - permission_issue.matched == 1
   always:
     - name: cleanup test directory
@@ -527,6 +678,6 @@
         that:
           - homedir_search is success
           - homedir_search.matched == 1
-          - '"{{ homedir }}/wharevs.txt" in astest_list'
+          - (homedir + '/wharevs.txt') in astest_list
       vars:
         homedir: "{{ test_user.home }}"

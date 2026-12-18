@@ -13,20 +13,16 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 #if CORECLR
-using Newtonsoft.Json;
+using System.Text.Json;
 #else
 using System.Web.Script.Serialization;
 #endif
-
-// Newtonsoft.Json may reference a different System.Runtime version (6.x) than loaded by PowerShell 7.3 (7.x).
-// Ignore CS1701 so the code can be compiled when warnings are reported as errors.
-//NoWarn -Name CS1701 -CLR Core
+using Ansible.Secrets;
 
 // System.Diagnostics.EventLog.dll reference different versioned dlls that are
 // loaded in PSCore, ignore CS1702 so the code will ignore this warning
 //NoWarn -Name CS1702 -CLR Core
 
-//AssemblyReference -Type Newtonsoft.Json.JsonConvert -CLR Core
 //AssemblyReference -Type System.Diagnostics.EventLog -CLR Core
 //AssemblyReference -Type System.Security.AccessControl.NativeObjectSecurity -CLR Core
 //AssemblyReference -Type System.Security.AccessControl.DirectorySecurity -CLR Core
@@ -56,11 +52,12 @@ namespace Ansible.Basic
         private bool ignoreUnknownOpts = false;
         private string remoteTmp = Path.GetTempPath();
         private string tmpdir = null;
-        private HashSet<string> noLogValues = new HashSet<string>();
         private List<string> optionsContext = new List<string>();
         private List<string> warnings = new List<string>();
         private List<Dictionary<string, string>> deprecations = new List<Dictionary<string, string>>();
         private List<string> cleanupFiles = new List<string>();
+        private string[] _tracebacksFor = new string[0];
+        private bool injectInvocation = false;
 
         private Dictionary<string, string> passVars = new Dictionary<string, string>()
         {
@@ -71,6 +68,7 @@ namespace Ansible.Basic
             { "diff", "DiffMode" },
             { "keep_remote_files", "KeepRemoteFiles" },
             { "ignore_unknown_opts", "ignoreUnknownOpts" },
+            { "inject_invocation", "injectInvocation" },
             { "module_name", "ModuleName" },
             { "no_log", "NoLog" },
             { "remote_tmp", "remoteTmp" },
@@ -78,14 +76,15 @@ namespace Ansible.Basic
             { "shell_executable", null },
             { "socket", null },
             { "syslog_facility", null },
-            { "target_log_info", "TargetLogInfo"},
-            { "tracebacks_for", null},
+            { "target_log_info", "TargetLogInfo" },
+            { "tracebacks_for", "_tracebacksFor" },
             { "tmpdir", "tmpdir" },
             { "verbosity", "Verbosity" },
             { "version", "AnsibleVersion" },
         };
-        private List<string> passBools = new List<string>() { "check_mode", "debug", "diff", "keep_remote_files", "ignore_unknown_opts", "no_log" };
+        private List<string> passBools = new List<string>() { "check_mode", "debug", "diff", "keep_remote_files", "ignore_unknown_opts", "inject_invocation", "no_log" };
         private List<string> passInts = new List<string>() { "verbosity" };
+        private string[] passStringArrays = new string[] { "tracebacks_for" };
         private Dictionary<string, List<object>> specDefaults = new Dictionary<string, List<object>>()
         {
             // key - (default, type) - null is freeform
@@ -136,6 +135,7 @@ namespace Ansible.Basic
         public string TargetLogInfo { get; private set; }
         public int Verbosity { get; private set; }
         public string AnsibleVersion { get; private set; }
+        public string[] TracebacksFor { get { return _tracebacksFor; } }
 
         public string Tmpdir
         {
@@ -152,6 +152,9 @@ namespace Ansible.Basic
                         InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
                         PropagationFlags.None, AccessControlType.Allow);
                     dirSecurity.AddAccessRule(ace);
+#else
+                    UnixFileMode userMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+#endif
 
                     string baseDir = Path.GetFullPath(Environment.ExpandEnvironmentVariables(remoteTmp));
                     if (!Directory.Exists(baseDir))
@@ -159,11 +162,14 @@ namespace Ansible.Basic
                         string failedMsg = null;
                         try
                         {
+#if WINDOWS
 #if CORECLR
-                            DirectoryInfo createdDir = Directory.CreateDirectory(baseDir);
-                            FileSystemAclExtensions.SetAccessControl(createdDir, dirSecurity);
+                            FileSystemAclExtensions.CreateDirectory(dirSecurity, baseDir);
 #else
                             Directory.CreateDirectory(baseDir, dirSecurity);
+#endif
+#else
+                            Directory.CreateDirectory(baseDir, userMode);
 #endif
                         }
                         catch (Exception e)
@@ -179,8 +185,8 @@ namespace Ansible.Basic
                         }
                         else
                         {
-                            NTAccount currentUser = (NTAccount)user.Translate(typeof(NTAccount));
-                            string warnMsg = String.Format("Module remote_tmp {0} did not exist and was created with FullControl to {1}, ", baseDir, currentUser.ToString());
+                            string currentUser = Environment.UserName;
+                            string warnMsg = String.Format("Module remote_tmp {0} did not exist and was created with FullControl to {1}, ", baseDir, currentUser);
                             warnMsg += "this may cause issues when running as another user. To avoid this, create the remote_tmp dir with the correct permissions manually";
                             Warn(warnMsg);
                         }
@@ -190,19 +196,19 @@ namespace Ansible.Basic
                     string dirName = String.Format("ansible-moduletmp-{0}-{1}-{2}", dateTime, System.Diagnostics.Process.GetCurrentProcess().Id,
                         new Random().Next(0, int.MaxValue));
                     string newTmpdir = Path.Combine(baseDir, dirName);
+#if WINDOWS
 #if CORECLR
-                    DirectoryInfo tmpdirInfo = Directory.CreateDirectory(newTmpdir);
-                    FileSystemAclExtensions.SetAccessControl(tmpdirInfo, dirSecurity);
+                    FileSystemAclExtensions.CreateDirectory(dirSecurity, newTmpdir);
 #else
                     Directory.CreateDirectory(newTmpdir, dirSecurity);
+#endif
+#else
+                    Directory.CreateDirectory(newTmpdir, userMode);
 #endif
                     tmpdir = newTmpdir;
 
                     if (!KeepRemoteFiles)
                         cleanupFiles.Add(tmpdir);
-#else
-                    throw new NotImplementedException("Tmpdir is only supported on Windows");
-#endif
                 }
                 return tmpdir;
             }
@@ -250,14 +256,8 @@ namespace Ansible.Basic
                 if (e.Message == "ansible-test validate-modules check")
                     Exit(0);
 
-                Dictionary<string, object> result = new Dictionary<string, object>
-                {
-                    { "failed", true },
-                    { "msg", String.Format("internal error: {0}", e.Message) },
-                    { "exception", e.ToString() }
-                };
-                WriteLine(ToJson(result));
-                Exit(1);
+                Result["exception"] = e.ToString();
+                FailJson(string.Format("internal error: {0}", e.Message));
             }
 
             // Initialise public properties to the defaults before we parse the actual inputs
@@ -277,11 +277,13 @@ namespace Ansible.Basic
             CheckArguments(argumentSpec, Params, legalInputs);
 
             // Set a Ansible friendly invocation value in the result object
-            Dictionary<string, object> invocation = new Dictionary<string, object>() { { "module_args", Params } };
-            Result["invocation"] = RemoveNoLogValues(invocation, noLogValues);
+            if (injectInvocation) {
+                Dictionary<string, object> invocation = new Dictionary<string, object>() { { "module_args", Params } };
+                Result["invocation"] = invocation;
+            }
 
             if (!NoLog)
-                LogEvent(String.Format("Invoked with:\r\n  {0}", FormatLogData(Params, 2)), sanitise: false);
+                LogEvent(String.Format("Invoked with:\r\n  {0}", FormatLogData(GetLogInvocationData(argumentSpec, Params), 2)));
         }
 
         public static AnsibleModule Create(string[] args, IDictionary argumentSpec, IDictionary[] fragments = null)
@@ -333,8 +335,7 @@ namespace Ansible.Basic
         private void FailJson(string message, ErrorRecord psErrorRecord, Exception exception)
         {
             Result["failed"] = true;
-            Result["msg"] = RemoveNoLogValues(message, noLogValues);
-
+            Result["msg"] = message;
 
             if (!Result.ContainsKey("exception") && (Verbosity > 2 || DebugMode))
             {
@@ -394,7 +395,7 @@ namespace Ansible.Basic
 
             if (sanitise)
             {
-                message = (string)RemoveNoLogValues(message, noLogValues);
+                message = SecretMasker.MaskString(message);
             }
 
             using (EventLog eventLog = new EventLog("Application"))
@@ -427,7 +428,23 @@ namespace Ansible.Basic
         public static T FromJson<T>(string json)
         {
 #if CORECLR
-            return JsonConvert.DeserializeObject<T>(json);
+            try
+            {
+                if (typeof(T) == typeof(object) || typeof(T) == typeof(Dictionary<string, object>))
+                {
+                    using (JsonDocument doc = JsonDocument.Parse(json))
+                    {
+                        return (T)(object)ConvertJsonElement(doc.RootElement);
+                    }
+                }
+                return JsonSerializer.Deserialize<T>(json);
+            }
+            catch (JsonException e)
+            {
+                // For backwards compatibility with JavaScriptSerializer, we
+                // use ArgumentException instead.
+                throw new ArgumentException(String.Format("Failed to parse JSON: {0}", e.Message), e);
+            }
 #else
             JavaScriptSerializer jss = new JavaScriptSerializer();
             jss.MaxJsonLength = int.MaxValue;
@@ -435,6 +452,46 @@ namespace Ansible.Basic
             return jss.Deserialize<T>(json);
 #endif
         }
+
+#if CORECLR
+        private static object ConvertJsonElement(JsonElement element)
+        {
+            switch (element.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    var dict = new Dictionary<string, object>();
+                    foreach (JsonProperty prop in element.EnumerateObject())
+                    {
+                        dict[prop.Name] = ConvertJsonElement(prop.Value);
+                    }
+                    return dict;
+                case JsonValueKind.Array:
+                    // We use ArrayList to copy JavaScriptSerializer behavior
+                    var list = new ArrayList();
+                    foreach (JsonElement item in element.EnumerateArray())
+                    {
+                        list.Add(ConvertJsonElement(item));
+                    }
+                    return list;
+                case JsonValueKind.String:
+                    return element.GetString();
+                case JsonValueKind.Number:
+                    if (element.TryGetInt32(out int i))
+                        return i;
+                    else if (element.TryGetInt64(out long l))
+                        return l;
+                    return element.GetDecimal();
+                case JsonValueKind.True:
+                    return true;
+                case JsonValueKind.False:
+                    return false;
+                case JsonValueKind.Null:
+                    return null;
+                default:
+                    throw new ArgumentException($"Unsupported JsonElement type: {element.ValueKind}");
+            }
+        }
+#endif
 
         public static string ToJson(object obj)
         {
@@ -449,7 +506,7 @@ namespace Ansible.Basic
             else
             {
 #if CORECLR
-                return JsonConvert.SerializeObject(obj);
+                return JsonSerializer.Serialize(obj);
 #else
                 JavaScriptSerializer jss = new JavaScriptSerializer();
                 jss.MaxJsonLength = int.MaxValue;
@@ -599,7 +656,7 @@ namespace Ansible.Basic
                 return ((object[])value).ToList();
             else if (valueType == typeof(string))
                 return ((string)value).Split(',').Select(s => s.Trim()).ToList<object>();
-            else if (valueType == typeof(int))
+            else if (valueType == typeof(int) || valueType == typeof(long))
                 return new List<object>() { value };
             else
                 throw new ArgumentException(String.Format("{0} cannot be converted to a list", valueType.FullName));
@@ -888,9 +945,9 @@ namespace Ansible.Basic
                 {
                     object noLogObject = parameters.Contains(k) ? parameters[k] : null;
                     string noLogString = noLogObject == null ? "" : noLogObject.ToString();
-                    if (!String.IsNullOrEmpty(noLogString))
-                        noLogValues.Add(noLogString);
+                    SecretMasker.RegisterSecret(noLogString);
                 }
+
                 string collectionName = null;
                 if (v.ContainsKey("removed_from_collection"))
                 {
@@ -917,7 +974,7 @@ namespace Ansible.Basic
             // Only run this check if we are at the root argument (optionsContext.Count == 0)
             if (CheckMode && !(bool)spec["supports_check_mode"] && optionsContext.Count == 0)
             {
-                Result["skipped"] = true;
+                Result["skipped"] = true;  // deprecated: description='remove this skipped return', core_version='2.25'
                 Result["msg"] = String.Format("remote module ({0}) does not support check mode", ModuleName);
                 ExitJson();
             }
@@ -994,7 +1051,7 @@ namespace Ansible.Basic
                             // We will warn the user it was case insensitive and tell them this will become case sensitive in the future.
                             string msg = String.Format(
                                 "value of {0} was a case insensitive match of {1}: {2}. Checking of choices will be case sensitive in a future Ansible release. Case insensitive matches were: {3}",
-                                k, choiceMsg, String.Join(", ", choices), String.Join(", ", caseDiffList.Select(x => RemoveNoLogValues(x, noLogValues)))
+                                k, choiceMsg, String.Join(", ", choices), String.Join(", ", caseDiffList)
                             );
                             Warn(FormatOptionsContext(msg));
                         }*/
@@ -1049,6 +1106,10 @@ namespace Ansible.Basic
                         value = ParseBool(value);
                     else if (passInts.Contains(key))
                         value = ParseInt(value);
+                    else if (passStringArrays.Contains(key))
+                    {
+                        value = Array.ConvertAll((object[])value, ParseStr);
+                    }
 
                     string propertyName = passVars[key];
                     PropertyInfo property = typeof(AnsibleModule).GetProperty(propertyName);
@@ -1067,8 +1128,10 @@ namespace Ansible.Basic
             if (unsupportedParameters.Count > 0 && !ignoreUnknownOpts)
             {
                 legalInputs.RemoveAll(x => passVars.Keys.Contains(x.Replace("_ansible_", "")));
-                string msg = String.Format("Unsupported parameters for ({0}) module: {1}", ModuleName, String.Join(", ", unsupportedParameters));
-                msg = String.Format("{0}. Supported parameters include: {1}", FormatOptionsContext(msg), String.Join(", ", legalInputs));
+                IEnumerable<string> unsupportedSorted = unsupportedParameters.OrderBy(s => s, StringComparer.Ordinal);
+                IEnumerable<string> legalInputsSorted = legalInputs.OrderBy(s => s, StringComparer.Ordinal);
+                string msg = String.Format("Unsupported parameters for ({0}) module: {1}", ModuleName, String.Join(", ", unsupportedSorted));
+                msg = String.Format("{0}. Supported parameters include: {1}", FormatOptionsContext(msg), String.Join(", ", legalInputsSorted));
                 FailJson(msg);
             }
 
@@ -1335,8 +1398,8 @@ namespace Ansible.Basic
 
         private string GetFormattedResults(Dictionary<string, object> result)
         {
-            if (!result.ContainsKey("invocation"))
-                result["invocation"] = new Dictionary<string, object>() { { "module_args", RemoveNoLogValues(Params, noLogValues) } };
+            if (injectInvocation && !result.ContainsKey("invocation"))
+                result["invocation"] = new Dictionary<string, object>() { { "module_args", Params } };
 
             if (_WrapperWarnings != null)
             {
@@ -1355,7 +1418,69 @@ namespace Ansible.Basic
             if (Diff.Count > 0 && DiffMode)
                 result["diff"] = Diff;
 
+            string[] newSecrets = SecretMasker.DrainNewSecrets().ToArray();
+            if (newSecrets.Length > 0)
+            {
+                result["_ansible_new_secrets"] = newSecrets;
+            }
+
             return ToJson(result);
+        }
+
+        private IDictionary GetLogInvocationData(IDictionary argumentSpec, IDictionary parameters)
+        {
+            // While we mask the final string we need to redact any value that
+            // was marked as no_log in the spec in case the length was shorter
+            // than our masking minimum. The final string is still passed
+            // through the secret masker to ensure anything else is masked
+            // based on our new rules.
+            IDictionary options = (IDictionary)argumentSpec["options"];
+            Dictionary<string, object> logData = new Dictionary<string, object>();
+
+            foreach (DictionaryEntry entry in parameters)
+            {
+                string key = (string)entry.Key;
+                Hashtable optionSpec = options.Contains(key) ? (Hashtable)options[key] : null;
+
+                if (optionSpec == null)
+                    logData[key] = entry.Value;
+                else if ((bool)optionSpec["no_log"])
+                    logData[key] = "$REDACTED$";
+                else
+                    logData[key] = RedactLogSubOptions(optionSpec, entry.Value);
+            }
+
+            return logData;
+        }
+
+        private object RedactLogSubOptions(IDictionary optionSpec, object value)
+        {
+            // Recurse into dict and list-of-dict sub-options so their own no_log
+            // sub-options are redacted too. Any other value is returned as-is;
+            // the SecretMasker string pass in LogEvent is the backstop for it.
+            if (value == null)
+                return value;
+
+            string type = optionSpec["type"] as string;
+            string elements = optionSpec["elements"] as string;
+
+            if (type == "dict" && value is IDictionary)
+                return GetLogInvocationData(optionSpec, (IDictionary)value);
+
+            if (type == "list" && elements == "dict" && value is IList)
+            {
+                List<object> newValue = new List<object>();
+                foreach (object element in (IList)value)
+                {
+                    if (element is IDictionary)
+                        newValue.Add(GetLogInvocationData(optionSpec, (IDictionary)element));
+                    else
+                        newValue.Add(element);
+                }
+                return newValue;
+            }
+
+            return value;
         }
 
         private string FormatLogData(object data, int indentLevel)
@@ -1387,89 +1512,9 @@ namespace Ansible.Basic
                 }
             }
             else
-                msg = (string)RemoveNoLogValues(ParseStr(data), noLogValues);
+                msg = ParseStr(data);
 
             return msg;
-        }
-
-        private object RemoveNoLogValues(object value, HashSet<string> noLogStrings)
-        {
-            Queue<Tuple<object, object>> deferredRemovals = new Queue<Tuple<object, object>>();
-            object newValue = RemoveValueConditions(value, noLogStrings, deferredRemovals);
-
-            while (deferredRemovals.Count > 0)
-            {
-                Tuple<object, object> data = deferredRemovals.Dequeue();
-                object oldData = data.Item1;
-                object newData = data.Item2;
-
-                if (oldData is IDictionary)
-                {
-                    foreach (DictionaryEntry entry in (IDictionary)oldData)
-                    {
-                        object newElement = RemoveValueConditions(entry.Value, noLogStrings, deferredRemovals);
-                        ((IDictionary)newData).Add((string)entry.Key, newElement);
-                    }
-                }
-                else
-                {
-                    foreach (object element in (IList)oldData)
-                    {
-                        object newElement = RemoveValueConditions(element, noLogStrings, deferredRemovals);
-                        ((IList)newData).Add(newElement);
-                    }
-                }
-            }
-
-            return newValue;
-        }
-
-        private object RemoveValueConditions(object value, HashSet<string> noLogStrings, Queue<Tuple<object, object>> deferredRemovals)
-        {
-            if (value == null)
-                return value;
-
-            Type valueType = value.GetType();
-            HashSet<Type> numericTypes = new HashSet<Type>
-            {
-                typeof(byte), typeof(sbyte), typeof(short), typeof(ushort), typeof(int), typeof(uint),
-                typeof(long), typeof(ulong), typeof(decimal), typeof(double), typeof(float)
-            };
-
-            if (numericTypes.Contains(valueType) || valueType == typeof(bool))
-            {
-                string valueString = ParseStr(value);
-                if (noLogStrings.Contains(valueString))
-                    return "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER";
-                foreach (string omitMe in noLogStrings)
-                    if (valueString.Contains(omitMe))
-                        return "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER";
-            }
-            else if (valueType == typeof(DateTime))
-                value = ((DateTime)value).ToString("o");
-            else if (value is IList)
-            {
-                List<object> newValue = new List<object>();
-                deferredRemovals.Enqueue(new Tuple<object, object>((IList)value, newValue));
-                value = newValue;
-            }
-            else if (value is IDictionary)
-            {
-                Hashtable newValue = new Hashtable();
-                deferredRemovals.Enqueue(new Tuple<object, object>((IDictionary)value, newValue));
-                value = newValue;
-            }
-            else
-            {
-                string stringValue = value.ToString();
-                if (noLogStrings.Contains(stringValue))
-                    return "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER";
-                foreach (string omitMe in noLogStrings)
-                    if (stringValue.Contains(omitMe))
-                        return (stringValue).Replace(omitMe, "********");
-                value = stringValue;
-            }
-            return value;
         }
 
         private void CleanupFiles(object s, EventArgs ev)
@@ -1546,6 +1591,13 @@ namespace Ansible.Basic
 
         private static bool? _supportsPosixDelete = null;
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct IO_STATUS_BLOCK
+        {
+            public int Status;
+            public IntPtr Information;
+        }
+
         [Flags()]
         public enum DispositionFlags : uint
         {
@@ -1603,7 +1655,7 @@ namespace Ansible.Basic
         [DllImport("Ntdll.dll")]
         private static extern int NtSetInformationFile(
             SafeFileHandle FileHandle,
-            out IntPtr IoStatusBlock,
+            ref IO_STATUS_BLOCK IoStatusBlock,
             ref int FileInformation,
             int Length,
             int FileInformationClass);
@@ -1743,9 +1795,9 @@ namespace Ansible.Basic
 
         private static void SetInformationFile(SafeFileHandle handle, int infoClass, int value)
         {
-            IntPtr ioStatusBlock = IntPtr.Zero;
+            IO_STATUS_BLOCK ioStatusBlock = new IO_STATUS_BLOCK();
 
-            int ntStatus = NtSetInformationFile(handle, out ioStatusBlock, ref value,
+            int ntStatus = NtSetInformationFile(handle, ref ioStatusBlock, ref value,
                 Marshal.SizeOf(typeof(int)), infoClass);
 
             if (ntStatus != 0)

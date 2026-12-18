@@ -60,7 +60,7 @@ def human_to_bytes(number, default_unit=None, isbits=False):
         if 'Mb'/'Kb'/... is passed, the ValueError will be rased.
 
     When isbits is True, converts bits from a human-readable format to integer.
-        example: human_to_bytes('1Mb', isbits=True) returns 8388608 (int) -
+        example: human_to_bytes('1Mb', isbits=True) returns 1048576 (int) -
         string bits representation was passed and return as a number or bits.
         The function expects 'b' (lowercase) as a bit identifier, e.g. 'Mb'/'Kb'/etc.
         if 'MB'/'KB'/... is passed, the ValueError will be rased.
@@ -120,6 +120,15 @@ def bytes_to_human(size, isbits=False, unit=None):
     for suffix, limit in sorted(SIZE_RANGES.items(), key=lambda item: -item[1]):
         if (unit is None and size >= limit) or unit is not None and unit.upper() == suffix[0]:
             break
+
+    # Rounding to 2 decimals can push the value to the next unit's boundary
+    # (e.g. 1 GiB - 1 byte is 1023.9999... MB, which renders as "1024.00 MB").
+    # Promote to the next-larger unit so it shows as "1.00 GB".
+    if unit is None and limit != 1 and round(size / limit, 2) >= 1024:
+        larger = min((v for v in SIZE_RANGES.values() if v > limit), default=None)
+        if larger is not None:
+            limit = larger
+            suffix = next(s for s, v in SIZE_RANGES.items() if v == larger)
 
     if limit != 1:
         suffix += base[0]

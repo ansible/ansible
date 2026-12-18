@@ -160,7 +160,7 @@
 - assert:
     that:
       - "unsupported_hash_type_res is failed"
-      - "'unsupported hash type' in unsupported_hash_type_res.msg"
+      - "'unsupported hash type' in unsupported_hash_type_res.msg or 'unsupported hash algorithm' in unsupported_hash_type_res.msg"
 
 - name: Flatten tests
   tags: flatten
@@ -384,7 +384,8 @@
     that:
       - '"%Y-%m-%d"|strftime(1585247522) == "2020-03-26"'
       - '"%Y-%m-%d"|strftime("1585247522.0") == "2020-03-26"'
-      - '"%Y-%m-%d"|strftime("1585247522.0", utc=True) == "2020-03-26"'
+      - '"%Y-%m-%d%z"|strftime("1585247522.0", utc=True) == "2020-03-26+0000"'
+      - '"%:z"|strftime(None, utc=True) == "+00:00"'
       - '("%Y"|strftime(None)).startswith("20")' # Current date, can't check much there.
       - strftime_fail is failed
       - '"Invalid value for epoch value" in strftime_fail.msg'
@@ -413,7 +414,7 @@
 - assert:
     that:
       - "incorrect_mandatory_count is failed"
-      - "' times, but matches ' in incorrect_mandatory_count.msg"
+      - "'should match 1 times, but matches 2 times' in incorrect_mandatory_count.msg"
 
 - name: Verify case-insensitive regex_findall
   assert:
@@ -437,12 +438,6 @@
   vars:
     d: {}
 
-- name: Verify regex_escape raises on posix_extended (failure expected)
-  set_fact:
-    foo: '{{"]]^"|regex_escape(re_type="posix_extended")}}'
-  ignore_errors: yes
-  register: regex_escape_fail_1
-
 - name: Verify regex_escape raises on other re_type (failure expected)
   set_fact:
     foo: '{{"]]^"|regex_escape(re_type="haha")}}'
@@ -453,8 +448,9 @@
   assert:
     that:
       - '"]]^"|regex_escape(re_type="posix_basic") == "\\]\\]\\^"'
-      - regex_escape_fail_1 is failed
-      - '"Regex type (posix_extended) not yet implemented" is in regex_escape_fail_1.msg'
+      - '"]]^"|regex_escape(re_type="posix_extended") == "\\]\\]\\^"'
+      - '"^f.*o(.*)$"|regex_escape(re_type="posix_extended") == "\\^f\\.\\*o\\(\\.\\*\\)\\$"'
+      - '"(a|b)"|regex_escape(re_type="posix_extended") == "\\(a\\|b\\)"'
       - regex_escape_fail_2 is failed
       - '"Invalid regex type (haha)" is in regex_escape_fail_2.msg'
 
@@ -482,6 +478,8 @@
       - "unsafe_fruit_all|from_yaml_all|list == [{'bananas': 'yellow'}, {'apples': 'red'}]"
       - None | from_yaml is none
       - None | from_yaml_all == []
+      - '"" | from_yaml is none'
+      - '"" | from_yaml_all == []'
   vars:
     unsafe_fruit: !unsafe |
       ---
@@ -700,6 +698,18 @@
   ignore_errors: yes
   register: subelements_5
 
+- name: Verify subelements throws on empty list
+  set_fact:
+    foo: '{{subelements_demo | subelements([])}}'
+  ignore_errors: yes
+  register: subelements_6
+
+- name: Verify subelements throws on empty subelements
+  set_fact:
+    foo: '{{subelements_demo | subelements("")}}'
+  ignore_errors: yes
+  register: subelements_7
+
 - name: Verify subelements
   assert:
     that:
@@ -716,7 +726,11 @@
       - '"should point to a dictionary" in subelements_5.msg'
       - 'subelements_demo|subelements("groups") == [({"name": "alice", "groups": ["wheel"], "authorized": ["/tmp/alice/onekey.pub"]}, "wheel")]'
       - 'subelements_demo|subelements(["groups"]) == [({"name": "alice", "groups": ["wheel"], "authorized": ["/tmp/alice/onekey.pub"]}, "wheel")]'
-
+      - subelements_6 is failed
+      - '"subelements is empty" in subelements_6.msg'
+      - subelements_7 is failed
+      - '"could not find" in subelements_7.msg'
+      - '[] | subelements("groups") == []'
 
 - name: Verify dict2items throws on non-Mapping
   set_fact:

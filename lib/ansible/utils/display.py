@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import contextlib
 
+from ansible.module_utils.secrets import register_secret, mask_secrets
+
 try:
     import curses
 except ImportError:
@@ -158,12 +160,12 @@ def get_text_width(text: str) -> int:
     return width if width >= 0 else 0
 
 
-class FilterBlackList(logging.Filter):
-    def __init__(self, blacklist):
-        self.blacklist = [logging.Filter(name) for name in blacklist]
+class FilterDenyList(logging.Filter):
+    def __init__(self, denylist):
+        self.denylist = [logging.Filter(name) for name in denylist]
 
     def filter(self, record):
-        return not any(f.filter(record) for f in self.blacklist)
+        return not any(f.filter(record) for f in self.denylist)
 
 
 class FilterUserInjector(logging.Filter):
@@ -174,7 +176,7 @@ class FilterUserInjector(logging.Filter):
 
     try:
         username = getpass.getuser()
-    except KeyError:
+    except OSError:
         # people like to make containers w/o actual valid passwd/shadow and use host uids
         username = 'uid=%s' % os.getuid()
 
@@ -195,7 +197,7 @@ if getattr(C, 'DEFAULT_LOG_PATH'):
 
             logger = logging.getLogger('ansible')
             for handler in logging.root.handlers:
-                handler.addFilter(FilterBlackList(getattr(C, 'DEFAULT_LOG_FILTER', [])))
+                handler.addFilter(FilterDenyList(getattr(C, 'DEFAULT_LOG_FILTER', [])))
                 handler.addFilter(FilterUserInjector())
         else:
             print(f"[WARNING]: DEFAULT_LOG_PATH can not be a directory '{path}', aborting", file=sys.stderr)
@@ -318,7 +320,7 @@ class Display(metaclass=Singleton):
         # Do not change the type of this lock or upgrade to a shared lock (eg multiprocessing.RLock).
         self._lock = threading.RLock()
 
-        self.columns = None
+        self.columns: int | None = None
         self.verbosity = verbosity
 
         if C.LOG_VERBOSITY is None:
@@ -454,6 +456,8 @@ class Display(metaclass=Singleton):
 
         if not isinstance(msg, str):
             raise TypeError(f'Display message must be str, not: {msg.__class__.__name__}')
+
+        msg = mask_secrets(msg)
 
         # Convert Windows newlines to Unix newlines.
         # Some environments, such as Azure Pipelines, render `\r` as an additional `\n`.
@@ -837,10 +841,11 @@ class Display(metaclass=Singleton):
         event = _error_factory.ControllerEventFactory.from_exception(exception, _traceback.is_traceback_enabled(_traceback.TracebackEvent.WARNING))
 
         if msg:
-            if source_context := _error_utils.SourceContext.from_value(obj):
-                formatted_source_context = str(source_context)
-            else:
-                formatted_source_context = None
+            with _error_utils.RedactAnnotatedSourceContext.when(event.redact_source_context):
+                if source_context := _error_utils.SourceContext.from_value(obj):
+                    formatted_source_context = str(source_context)
+                else:
+                    formatted_source_context = None
 
             event = _messages.Event(
                 msg=msg,
@@ -852,6 +857,7 @@ class Display(metaclass=Singleton):
                     traceback_reason=_errors.TRACEBACK_REASON_EXCEPTION_DIRECT_WARNING,
                     event=event,
                 ),
+                redact_source_context=event.redact_source_context,
             )
 
         warning = _messages.WarningSummary(
@@ -951,19 +957,22 @@ class Display(metaclass=Singleton):
         if not result and default is not None:
             result = default
 
+        # handle utf-8 chars
+        result_str = to_text(result, errors='surrogate_or_strict')
+
+        if private and result:
+            register_secret(result_str)
+
         if encrypt:
             # Circular import because encrypt needs a display class
             from ansible.utils.encrypt import do_encrypt
-            result = do_encrypt(result, encrypt, salt_size=salt_size, salt=salt)
-
-        # handle utf-8 chars
-        result = to_text(result, errors='surrogate_or_strict')
+            result_str = do_encrypt(result_str, encrypt, salt_size=salt_size, salt=salt)
 
         if not unsafe:
             # to maintain backward compatibility, assume these values are safe to template
-            result = TrustedAsTemplate().tag(result)
+            result_str = TrustedAsTemplate().tag(result_str)
 
-        return result
+        return result_str
 
     def _set_column_width(self) -> None:
         if os.isatty(1):
@@ -992,14 +1001,21 @@ class Display(metaclass=Singleton):
             setupterm()
             self.setup_curses = True
 
-        if (
-            self._stdin_fd is None
-            or not os.isatty(self._stdin_fd)
-            # Compare the current process group to the process group associated
-            # with terminal of the given file descriptor to determine if the process
-            # is running in the background.
-            or os.getpgrp() != os.tcgetpgrp(self._stdin_fd)
-        ):
+        try:
+            if (
+                self._stdin_fd is None
+                or not os.isatty(self._stdin_fd)
+
+                # Compare the current process group to the process group associated
+                # with terminal of the given file descriptor to determine if the process
+                # is running in the background.
+                or os.getpgrp() != os.tcgetpgrp(self._stdin_fd)
+            ):
+                raise OSError
+        except OSError:
+            # A TTY with no controlling terminal (e.g. a pty not attached to a session)
+            # makes tcgetpgrp() raise OSError instead of answering the question; treat that
+            # the same as any other non-interactive stdin.
             raise AnsiblePromptNoninteractive('stdin is not interactive')
 
         # When seconds/interrupt_input/complete_input are all None, this does mostly the same thing as input/getpass,

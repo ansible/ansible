@@ -6,7 +6,6 @@ from __future__ import annotations
 import random
 import secrets
 import string
-import warnings
 
 from dataclasses import dataclass
 
@@ -19,17 +18,13 @@ PASSLIB_E = None
 PASSLIB_AVAILABLE = False
 
 try:
-    # deprecated: description='warning suppression only required for Python 3.12 and earlier' python_version='3.12'
-    with warnings.catch_warnings():
-        warnings.filterwarnings('ignore', message="'crypt' is deprecated and slated for removal in Python 3.13", category=DeprecationWarning)
-
-        import passlib
-        import passlib.hash
-        from passlib.utils.handlers import HasRawSalt, PrefixWrapper
-        try:
-            from passlib.utils.binary import bcrypt64
-        except ImportError:
-            from passlib.utils import bcrypt64
+    import passlib
+    import passlib.hash
+    from passlib.utils.handlers import HasRawSalt, PrefixWrapper
+    try:
+        from passlib.utils.binary import bcrypt64
+    except ImportError:
+        from passlib.utils import bcrypt64
 
     PASSLIB_AVAILABLE = True
 except Exception as e:
@@ -38,7 +33,8 @@ except Exception as e:
 CRYPT_E = None
 HAS_CRYPT = False
 try:
-    from ansible._internal._encryption import _crypt
+    from ansible._internal._encryption._crypt import CryptFacade
+    _crypt_facade = CryptFacade()
     HAS_CRYPT = True
 except Exception as e:
     CRYPT_E = e
@@ -62,9 +58,10 @@ def random_password(length=DEFAULT_PASSWORD_LENGTH, chars=C.DEFAULT_PASSWORD_CHA
         raise AnsibleAssertionError(f'{chars=!r} ({type(chars)}) is not a {type(str)}.')
 
     if seed is None:
-        random_generator = random.SystemRandom()
+        random_generator = secrets.SystemRandom()
     else:
         random_generator = random.Random(seed)
+
     return u''.join(random_generator.choice(chars) for dummy in range(length))
 
 
@@ -121,14 +118,14 @@ class CryptHash(BaseHash):
 
         self.algo_data = self.algorithms[algorithm]
 
-        if self.algo_data.requires_gensalt and not _crypt.HAS_CRYPT_GENSALT:
+        if self.algo_data.requires_gensalt and not _crypt_facade.has_crypt_gensalt:
             raise AnsibleError(f"{self.algorithm!r} algorithm requires libxcrypt")
 
     def hash(self, secret: str, salt: str | None = None, salt_size: int | None = None, rounds: int | None = None, ident: str | None = None) -> str:
         rounds = self._rounds(rounds)
         ident = self._ident(ident)
 
-        if _crypt.HAS_CRYPT_GENSALT:
+        if _crypt_facade.has_crypt_gensalt:
             saltstring = self._gensalt(ident, rounds, salt, salt_size)
         else:
             saltstring = self._build_saltstring(ident, rounds, salt, salt_size)
@@ -174,7 +171,7 @@ class CryptHash(BaseHash):
         count = rounds or 0
 
         try:
-            salt_bytes = _crypt.crypt_gensalt(to_bytes(prefix), count, rbytes)
+            salt_bytes = _crypt_facade.crypt_gensalt(to_bytes(prefix), count, rbytes)
             return to_text(salt_bytes, errors='strict')
         except (NotImplementedError, ValueError) as e:
             raise AnsibleError(f"Failed to generate salt for {self.algorithm!r} algorithm") from e
@@ -184,7 +181,8 @@ class CryptHash(BaseHash):
         saltstring = f'${ident}' if ident else ''
         if rounds:
             if self.algo_data.rounds_format == 'cost':
-                saltstring += f'${rounds}'
+                # musl libc requires a 2-digit bcrypt cost ($2b$05$, not $2b$5$).
+                saltstring += f'${rounds:02d}'
             else:
                 saltstring += f'$rounds={rounds}'
         saltstring += f'${salt}'
@@ -192,7 +190,7 @@ class CryptHash(BaseHash):
 
     def _hash(self, secret: str, saltstring: str) -> str:
         try:
-            result = _crypt.crypt(to_bytes(secret), to_bytes(saltstring))
+            result = _crypt_facade.crypt(to_bytes(secret), to_bytes(saltstring))
         except (OSError, ValueError) as e:
             raise AnsibleError(f"crypt does not support {self.algorithm!r} algorithm") from e
 
@@ -295,10 +293,15 @@ class PasslibHash(BaseHash):
 def do_encrypt(result, algorithm, salt_size=None, salt=None, ident=None, rounds=None):
     if HAS_CRYPT and algorithm in CryptHash.algorithms:
         return CryptHash(algorithm).hash(result, salt=salt, salt_size=salt_size, rounds=rounds, ident=ident)
-    elif PASSLIB_AVAILABLE:
-        # TODO: deprecate passlib
+    if PASSLIB_AVAILABLE:
+        display.deprecated(
+            f"Hashing with the {algorithm!r} algorithm via the 'passlib' Python package is deprecated.",
+            version='2.27',
+            help_text="Install 'libxcrypt' so the built-in 'crypt' support can be used instead, "
+                      f"or request one of its algorithms ({', '.join(sorted(CryptHash.algorithms))}).",
+        )
         return PasslibHash(algorithm).hash(result, salt=salt, salt_size=salt_size, rounds=rounds, ident=ident)
-    elif not PASSLIB_AVAILABLE and algorithm not in CryptHash.algorithms:
+    if not PASSLIB_AVAILABLE and algorithm not in CryptHash.algorithms:
         # When passlib support is removed, this branch can be removed too
         raise AnsibleError(f"crypt does not support {algorithm!r} algorithm")
     raise AnsibleError("Unable to encrypt nor hash, either libxcrypt (recommended), crypt, or passlib must be installed.") from CRYPT_E

@@ -1,0 +1,5 @@
+- name: Run the fetch tests
+  hosts: testhost
+  gather_facts: false
+  roles:
+    - fetch

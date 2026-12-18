@@ -135,7 +135,7 @@ def main():
         elif ex.errno == errno.EISDIR:
             msg = f"Source is a directory and must be a file: {source}"
         else:
-            msg = "Unable to slurp file: {source}"
+            msg = f"Unable to slurp file: {source}"
 
         module.fail_json(msg, exception=ex)
 

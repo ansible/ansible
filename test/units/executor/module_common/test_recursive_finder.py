@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import datetime
 import os
+import re
+
 import pytest
 import zipfile
 
@@ -29,13 +31,17 @@ MODULE_UTILS_BASIC_FILES = frozenset(('ansible/__init__.py',
                                       'ansible/module_utils/_internal/__init__.py',
                                       'ansible/module_utils/_internal/_ansiballz/__init__.py',
                                       'ansible/module_utils/_internal/_ansiballz/_loader.py',
+                                      'ansible/module_utils/_internal/_concurrent/__init__.py',
+                                      'ansible/module_utils/_internal/_concurrent/_fork_safe_lock.py',
                                       'ansible/module_utils/_internal/_dataclass_validation.py',
                                       'ansible/module_utils/_internal/_datatag/__init__.py',
                                       'ansible/module_utils/_internal/_datatag/_tags.py',
+                                      'ansible/module_utils/_internal/_debug.py',
                                       'ansible/module_utils/_internal/_debugging.py',
                                       'ansible/module_utils/_internal/_deprecator.py',
                                       'ansible/module_utils/_internal/_errors.py',
                                       'ansible/module_utils/_internal/_event_utils.py',
+                                      'ansible/module_utils/_internal/_logging.py',
                                       'ansible/module_utils/_internal/_json/__init__.py',
                                       'ansible/module_utils/_internal/_json/_legacy_encoder.py',
                                       'ansible/module_utils/_internal/_json/_profiles/__init__.py',
@@ -51,6 +57,7 @@ MODULE_UTILS_BASIC_FILES = frozenset(('ansible/__init__.py',
                                       'ansible/module_utils/_internal/_patches/_sys_intern_patch.py',
                                       'ansible/module_utils/_internal/_patches/__init__.py',
                                       'ansible/module_utils/_internal/_plugin_info.py',
+                                      'ansible/module_utils/_internal/_secrets.py',
                                       'ansible/module_utils/_internal/_stack.py',
                                       'ansible/module_utils/_internal/_text_utils.py',
                                       'ansible/module_utils/common/collections.py',
@@ -78,6 +85,7 @@ MODULE_UTILS_BASIC_FILES = frozenset(('ansible/__init__.py',
                                       'ansible/module_utils/errors.py',
                                       'ansible/module_utils/parsing/__init__.py',
                                       'ansible/module_utils/parsing/convert_bool.py',
+                                      'ansible/module_utils/secrets.py',
                                       ))
 
 ONLY_BASIC_FILE = frozenset(('ansible/module_utils/basic.py',))
@@ -109,7 +117,7 @@ def test_module_utils_with_syntax_error(zip_file: zipfile.ZipFile) -> None:
     data = b'#!/usr/bin/python\ndef something(:\n   pass\n'
     with pytest.raises(ansible.errors.AnsibleError) as exec_info:
         recursive_finder(name, os.path.join(ANSIBLE_LIB, 'modules', 'system', 'fake_module.py'), data, zip_file, NOW, ExtensionManager())
-    assert "Unable to compile 'fake_module': invalid syntax" in str(exec_info.value)
+    assert re.search("Unable to compile '.*fake_module.*': invalid syntax", str(exec_info.value))
 
 
 def test_module_utils_with_identation_error(zip_file: zipfile.ZipFile) -> None:
@@ -117,7 +125,7 @@ def test_module_utils_with_identation_error(zip_file: zipfile.ZipFile) -> None:
     data = b'#!/usr/bin/python\n    def something():\n    pass\n'
     with pytest.raises(ansible.errors.AnsibleError) as exec_info:
         recursive_finder(name, os.path.join(ANSIBLE_LIB, 'modules', 'system', 'fake_module.py'), data, zip_file, NOW, ExtensionManager())
-    assert "Unable to compile 'fake_module': unexpected indent" in str(exec_info.value)
+    assert re.search("Unable to compile '.*fake_module.*': unexpected indent", str(exec_info.value))
 
 
 def test_from_import_six(zip_file: zipfile.ZipFile) -> None:

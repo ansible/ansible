@@ -21,17 +21,6 @@ if 1 <= len(sys.argv) <= 2 and os.path.basename(sys.argv[0]) == "ansible" and os
     _ssh_askpass.main()
 
 
-# Used for determining if the system is running a new enough python version
-# and should only restrict on our documented minimum versions
-_PY_MIN = (3, 12)
-
-if sys.version_info < _PY_MIN:
-    raise SystemExit(
-        f"ERROR: Ansible requires Python {'.'.join(map(str, _PY_MIN))} or newer on the controller. "
-        f"Current version: {''.join(sys.version.splitlines())}"
-    )
-
-
 def check_blocking_io():
     """Check stdin/stdout/stderr to make sure they are using blocking IO."""
     handles = []
@@ -110,15 +99,17 @@ from ansible.inventory.manager import InventoryManager
 from ansible.module_utils.common.text.converters import to_bytes, to_text
 from ansible.module_utils.common.collections import is_sequence
 from ansible.module_utils.common.file import is_executable
+from ansible.module_utils.secrets import register_secret
 from ansible.parsing.dataloader import DataLoader
 from ansible.parsing.vault import PromptVaultSecret, get_file_vault_secret, VaultSecretsContext
 from ansible.plugins.loader import add_all_plugin_dirs, init_plugin_loader
 from ansible.release import __version__
 from ansible.utils.collection_loader import AnsibleCollectionConfig
-from ansible.utils.collection_loader._collection_finder import _get_collection_name_from_path
+from ansible.module_utils._internal._collection_loader._collection_finder import _get_collection_name_from_path
 from ansible.utils.path import unfrackpath
 from ansible.vars.manager import VariableManager
 from ansible.module_utils._internal import _deprecator
+from ansible._internal._secret_input import load_secret_input_files
 from ansible._internal._ssh import _agent_launch
 
 
@@ -170,6 +161,10 @@ class CLI(ABC):
         running an Ansible command.
         """
         self.parse()
+
+        # Register pre-seeded secrets as early as possible so they are masked from any subsequent output.
+        if self.name in ('ansible', 'ansible-playbook', 'ansible-console'):
+            load_secret_input_files(C.config.get_config_value('_SECRETS_INPUT_FILES'))
 
         # Initialize plugin loader after parse, so that the init code can utilize parsed arguments
         cli_collections_path = context.CLIARGS.get('collections_path') or []
@@ -360,6 +355,12 @@ class CLI(ABC):
         except EOFError:
             pass
 
+        if sshpass:
+            register_secret(sshpass)
+
+        if becomepass:
+            register_secret(becomepass)
+
         return sshpass, becomepass
 
     def validate_conflicts(self, op, runas_opts=False, fork_opts=False):
@@ -514,17 +515,19 @@ class CLI(ABC):
             p = subprocess.Popen('less --version', shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             p.communicate()
             if p.returncode == 0:
-                CLI.pager_pipe(text, 'less')
+                CLI.pager_pipe(text, pager='less')
             else:
                 display.display(text, screen_only=True)
 
     @staticmethod
-    def pager_pipe(text):
+    def pager_pipe(text, pager=None):
         """ pipe text through a pager """
-        if 'less' in CLI.PAGER:
+        pager_cmd = pager or CLI.PAGER
+
+        if 'less' in pager_cmd:
             os.environ['LESS'] = CLI.LESS_OPTS
         try:
-            cmd = subprocess.Popen(CLI.PAGER, shell=True, stdin=subprocess.PIPE, stdout=sys.stdout)
+            cmd = subprocess.Popen(pager_cmd, shell=True, stdin=subprocess.PIPE, stdout=sys.stdout)
             cmd.communicate(input=to_bytes(text))
         except (OSError, KeyboardInterrupt):
             pass

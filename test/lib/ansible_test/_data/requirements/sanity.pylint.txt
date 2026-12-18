@@ -1,9 +1,10 @@
 # edit "sanity.pylint.in" and generate with: hacking/update-sanity-requirements.py --test pylint
-astroid==4.0.1
-dill==0.4.0
-isort==7.0.0
+astroid==4.3.4
+dill @ https://github.com/uqfoundation/dill/archive/410174f4af61605b9b3267de3a57cf39a8d3e59e.zip#sha256=1cf214dfe4b8e8420ed36db80090bd170911867b68915b16dc7f64c0df474566
+isort==9.0.2
 mccabe==0.7.0
-platformdirs==4.5.0
-pylint==4.0.2
+mypy_extensions==1.2.0
+platformdirs==4.14.3
+pylint==4.1.3
 PyYAML==6.0.3
-tomlkit==0.13.3
+tomlkit==0.15.2

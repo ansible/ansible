@@ -36,6 +36,7 @@ from binascii import Error as BinasciiError
 from ansible.module_utils._internal._datatag import (
     AnsibleTagHelper, AnsibleTaggedObject, _AnsibleTagsMapping, _EmptyROInternalTagsMapping, _EMPTY_INTERNAL_TAGS_MAPPING,
 )
+from ansible.module_utils.secrets import register_secret
 from ansible._internal._templating import _jinja_common
 from ansible._internal._datatag._tags import Origin, VaultedValue, TrustedAsTemplate
 
@@ -323,6 +324,7 @@ class PromptVaultSecret(VaultSecret):
             self.confirm(b_vault_passwords[0], b_vault_password)
 
         if b_vault_passwords:
+            register_secret(to_text(b_vault_passwords[0], errors='surrogate_or_strict'))
             return b_vault_passwords[0]
 
         return None
@@ -422,6 +424,8 @@ class FileVaultSecret(VaultSecret):
         verify_secret_is_not_empty(vault_pass,
                                    msg='Invalid vault password was provided from file (%s)' % filename)
 
+        register_secret(to_text(vault_pass, errors='surrogate_or_strict'))
+
         return vault_pass
 
     def __repr__(self):
@@ -445,6 +449,8 @@ class ScriptVaultSecret(FileVaultSecret):
 
         empty_password_msg = 'Invalid vault password was provided from script (%s)' % filename
         verify_secret_is_not_empty(vault_pass, msg=empty_password_msg)
+
+        register_secret(to_text(vault_pass, errors='surrogate_or_strict'))
 
         return vault_pass
 
@@ -830,7 +836,7 @@ class VaultEditor:
 
         try:
             # drop the user into an editor on the tmp file
-            subprocess.call(cmd)
+            subprocess.check_call(cmd)
         except Exception as e:
             # if an error happens, destroy the decrypted file
             self._shred_file(tmp_path)
@@ -890,7 +896,7 @@ class VaultEditor:
         try:
             plaintext = self.vault.decrypt(ciphertext)
         except AnsibleError as e:
-            raise AnsibleError("%s for %s" % (to_native(e), to_native(filename)))
+            raise AnsibleError(f"Failed to decrypt {filename!r}.") from e
         self.write_data(plaintext, output_file or filename, shred=False)
 
     def create_file(self, filename, secret, vault_id=None):
@@ -916,15 +922,12 @@ class VaultEditor:
 
         b_vaulttext = self.read_data(filename)
 
-        # vault or yaml files are always utf8
-        vaulttext = to_text(b_vaulttext)
-
         try:
             # vaulttext gets converted back to bytes, but alas
             # TODO: return the vault_id that worked?
-            plaintext, vault_id_used, vault_secret_used = self.vault.decrypt_and_get_vault_id(vaulttext)
+            plaintext, vault_id_used, vault_secret_used = self.vault.decrypt_and_get_vault_id(b_vaulttext)
         except AnsibleError as e:
-            raise AnsibleError("%s for %s" % (to_native(e), to_native(filename)))
+            raise AnsibleError(f"Failed to edit {filename!r}.") from e
 
         # Figure out the vault id from the file, to select the right secret to re-encrypt it
         # (duplicates parts of decrypt, but alas...)
@@ -943,13 +946,12 @@ class VaultEditor:
     def plaintext(self, filename):
 
         b_vaulttext = self.read_data(filename)
-        vaulttext = to_text(b_vaulttext)
 
         try:
-            plaintext = self.vault.decrypt(vaulttext)
+            plaintext = self.vault.decrypt(b_vaulttext)
             return plaintext
         except AnsibleError as e:
-            raise AnsibleVaultError("%s for %s" % (to_native(e), to_native(filename)))
+            raise AnsibleError(f"Failed to view {filename!r}.") from e
 
     # FIXME/TODO: make this use VaultSecret
     def rekey_file(self, filename, new_vault_secret, new_vault_id=None):
@@ -959,15 +961,13 @@ class VaultEditor:
 
         prev = os.stat(filename)
         b_vaulttext = self.read_data(filename)
-        vaulttext = to_text(b_vaulttext)
 
         display.vvvvv(u'Rekeying file "%s" to with new vault-id "%s" and vault secret %s' %
                       (to_text(filename), to_text(new_vault_id), to_text(new_vault_secret)))
         try:
-            plaintext, vault_id_used, _dummy = self.vault.decrypt_and_get_vault_id(vaulttext)
+            plaintext, vault_id_used, _dummy = self.vault.decrypt_and_get_vault_id(b_vaulttext)
         except AnsibleError as e:
-            raise AnsibleError("%s for %s" % (to_native(e), to_native(filename)))
-
+            raise AnsibleError(f"Failed to rekey {filename!r}.") from e
         # This is more or less an assert, see #18247
         if new_vault_secret is None:
             raise AnsibleError('The value for the new_password to rekey %s with is not valid' % filename)
@@ -1454,6 +1454,8 @@ class EncryptedString(AnsibleTaggedObject):
             plaintext = AnsibleTagHelper.tag(plaintext, AnsibleTagHelper.tags(self) | {VaultedValue(ciphertext=self._ciphertext)})
 
             object.__setattr__(self, '_plaintext', plaintext)
+
+            register_secret(plaintext)
 
         return self._plaintext
 

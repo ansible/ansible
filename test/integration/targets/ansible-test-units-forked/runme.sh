@@ -10,7 +10,8 @@ IFS=', ' read -r -a pythons <<< "${options}"
 for python in "${pythons[@]}"; do
   echo "*** Checking Python ${python} ***"
 
-  if ansible-test units --truncate 0 --target-python "venv/${python}" "${@}" > output.log 2>&1 ; then
+  # NOTE: at least one verbosity level (-v) is needed so "PASSED" results appear in the output
+  if ansible-test units --truncate 0 --target-python "venv/${python}" -v "${@}" > output.log 2>&1 ; then
     cat output.log
     echo "Unit tests on Python ${python} did not fail as expected. See output above."
     exit 1
@@ -19,7 +20,7 @@ for python in "${pythons[@]}"; do
   cat output.log
   echo "Unit tests on Python ${python} failed as expected. See output above. Checking for expected output ..."
 
-  # Verify that the appropriate tests pased, failed or xfailed.
+  # Verify that the appropriate tests passed, failed or xfailed.
   grep 'PASSED tests/unit/plugins/modules/test_ansible_forked.py::test_passed' output.log
   grep 'PASSED tests/unit/plugins/modules/test_ansible_forked.py::test_warning' output.log
   grep 'XFAIL tests/unit/plugins/modules/test_ansible_forked.py::test_kill_xfail' output.log

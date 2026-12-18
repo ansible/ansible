@@ -1,0 +1,2 @@
+minor_changes:
+  - ansible_delegated_host - new magic variable that provides the name of the host the current task is delegated to. It is only defined while ``delegate_to`` is in effect

@@ -29,7 +29,7 @@ from ansible.playbook.conditional import Conditional
 from ansible.playbook.taggable import Taggable
 from ansible._internal._templating._engine import TemplateEngine
 from ansible.utils.collection_loader import AnsibleCollectionRef
-from ansible.utils.collection_loader._collection_finder import _get_collection_role_path
+from ansible.module_utils._internal._collection_loader._collection_finder import _get_collection_role_path
 from ansible.utils.path import unfrackpath
 from ansible.utils.display import Display
 
@@ -195,7 +195,7 @@ class RoleDefinition(Base, Conditional, Taggable, CollectionSearch):
 
         searches = (self._collection_list or []) + role_search_paths
 
-        raise AnsibleError("the role '%s' was not found in %s" % (role_name, ":".join(searches)), obj=self._ds)
+        raise AnsibleError(f"The role {role_name!r} was not found in: {':'.join(searches)}", obj=self._ds)
 
     def _split_role_params(self, ds):
         """
