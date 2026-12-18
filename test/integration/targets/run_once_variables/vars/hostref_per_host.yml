@@ -1,1 +1,0 @@
-hostref_per_host_include: "{{ inventory_hostname }}"

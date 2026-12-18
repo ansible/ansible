@@ -1,0 +1,4 @@
+hostref_include:
+  nested:
+    value: "{{ inventory_hostname }}"
+  mutated_by: "{{ inventory_hostname }}"
