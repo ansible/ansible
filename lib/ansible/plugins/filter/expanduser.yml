@@ -1,5 +1,5 @@
 DOCUMENTATION:
-  name: basename
+  name: expanduser
   author: ansible core team
   version_added: "1.5"
   short_description: Returns a path with C(~) translation.
