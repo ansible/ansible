@@ -1,0 +1,2 @@
+bugfixes:
+  - plugin loader - fix ``UnboundLocalError`` for ``full_paths`` when legacy plugin lookup encounters an unreadable directory (https://github.com/ansible/ansible/issues/88078).

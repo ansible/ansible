@@ -20,10 +20,13 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 
 import unittest
 from unittest.mock import patch, MagicMock
-from ansible.plugins.loader import PluginLoader, PluginPathContext
+from ansible.module_utils.common.text.converters import to_bytes
+from ansible.plugins import MODULE_CACHE, PATH_CACHE, PLUGIN_PATH_CACHE
+from ansible.plugins.loader import PluginLoadContext, PluginLoader, PluginPathContext
 
 
 class TestErrors(unittest.TestCase):
@@ -132,3 +135,137 @@ class TestErrors(unittest.TestCase):
 
         self.assertIn(os.path.join(fixture_path, 'import_fixture.py'), pl._module_cache)
         self.assertNotIn('/path/to/import_fixture.py', pl._module_cache)
+
+
+class TestFindPluginLegacyUnreadableDir(unittest.TestCase):
+    def _make_loader(self) -> PluginLoader:
+        class_name = f'_TestUnreadableDir_{self._testMethodName}'
+        self.addCleanup(MODULE_CACHE.pop, class_name, None)
+        self.addCleanup(PATH_CACHE.pop, class_name, None)
+        self.addCleanup(PLUGIN_PATH_CACHE.pop, class_name, None)
+        return PluginLoader(
+            class_name=class_name,
+            package='ansible.plugins.action',
+            config=None,
+            subdir='action_plugins',
+        )
+
+    def test_unreadable_first_dir_continues_to_second(self) -> None:
+        real_listdir = os.listdir
+        with tempfile.TemporaryDirectory() as tmpdir:
+            unreadable_dir = os.path.join(tmpdir, 'unreadable')
+            readable_dir = os.path.join(tmpdir, 'readable')
+            os.mkdir(unreadable_dir)
+            os.mkdir(readable_dir)
+            plugin_path = os.path.join(readable_dir, 'target_plugin.py')
+            with open(plugin_path, 'w', encoding='utf-8') as f:
+                f.write('')
+
+            b_unreadable = to_bytes(unreadable_dir)
+
+            def fake_listdir(path: bytes) -> list[bytes]:
+                if path == b_unreadable:
+                    raise PermissionError('Permission denied')
+                return real_listdir(path)
+
+            loader = self._make_loader()
+            plugin_load_context = PluginLoadContext(
+                plugin_type='action',
+                legacy_package_name='ansible.plugins.action',
+            )
+            path_contexts = [
+                PluginPathContext(unreadable_dir, False),
+                PluginPathContext(readable_dir, False),
+            ]
+
+            with (
+                patch.object(loader, '_get_paths_with_context', return_value=path_contexts),
+                patch('ansible.plugins.loader.os.listdir', side_effect=fake_listdir),
+                patch('ansible.plugins.loader.display.warning') as mock_warning,
+            ):
+                result = loader._find_plugin_legacy('target_plugin', plugin_load_context)
+
+            self.assertTrue(result.resolved)
+            self.assertEqual(result.plugin_resolved_path, plugin_path)
+            self.assertNotIn(unreadable_dir, loader._searched_paths)
+            self.assertIn(readable_dir, loader._searched_paths)
+            mock_warning.assert_called_once()
+            self.assertIn('Error accessing plugin paths', mock_warning.call_args.args[0])
+            self.assertIn('Permission denied', mock_warning.call_args.args[0])
+
+    def test_readable_then_unreadable_then_readable_resolves_third(self) -> None:
+        real_listdir = os.listdir
+        with tempfile.TemporaryDirectory() as tmpdir:
+            first_dir = os.path.join(tmpdir, 'first')
+            unreadable_dir = os.path.join(tmpdir, 'unreadable')
+            third_dir = os.path.join(tmpdir, 'third')
+            os.mkdir(first_dir)
+            os.mkdir(unreadable_dir)
+            os.mkdir(third_dir)
+
+            other_path = os.path.join(first_dir, 'other_plugin.py')
+            with open(other_path, 'w', encoding='utf-8') as f:
+                f.write('')
+
+            plugin_path = os.path.join(third_dir, 'target_plugin.py')
+            with open(plugin_path, 'w', encoding='utf-8') as f:
+                f.write('')
+
+            b_unreadable = to_bytes(unreadable_dir)
+
+            def fake_listdir(path: bytes) -> list[bytes]:
+                if path == b_unreadable:
+                    raise PermissionError('Permission denied')
+                return real_listdir(path)
+
+            loader = self._make_loader()
+            plugin_load_context = PluginLoadContext(
+                plugin_type='action',
+                legacy_package_name='ansible.plugins.action',
+            )
+            path_contexts = [
+                PluginPathContext(first_dir, False),
+                PluginPathContext(unreadable_dir, False),
+                PluginPathContext(third_dir, False),
+            ]
+
+            with (
+                patch.object(loader, '_get_paths_with_context', return_value=path_contexts),
+                patch('ansible.plugins.loader.os.listdir', side_effect=fake_listdir),
+                patch('ansible.plugins.loader.display.warning') as mock_warning,
+            ):
+                result = loader._find_plugin_legacy('target_plugin', plugin_load_context)
+
+            self.assertTrue(result.resolved)
+            self.assertEqual(result.plugin_resolved_path, plugin_path)
+            self.assertIn(first_dir, loader._searched_paths)
+            self.assertNotIn(unreadable_dir, loader._searched_paths)
+            self.assertIn(third_dir, loader._searched_paths)
+            mock_warning.assert_called_once()
+            self.assertIn('Error accessing plugin paths', mock_warning.call_args.args[0])
+            self.assertIn('Permission denied', mock_warning.call_args.args[0])
+
+    def test_only_unreadable_dir_returns_unresolved(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            unreadable_dir = os.path.join(tmpdir, 'unreadable')
+            os.mkdir(unreadable_dir)
+
+            loader = self._make_loader()
+            plugin_load_context = PluginLoadContext(
+                plugin_type='action',
+                legacy_package_name='ansible.plugins.action',
+            )
+            path_contexts = [PluginPathContext(unreadable_dir, False)]
+
+            with (
+                patch.object(loader, '_get_paths_with_context', return_value=path_contexts),
+                patch('ansible.plugins.loader.os.listdir', side_effect=OSError('Access denied')),
+                patch('ansible.plugins.loader.display.warning') as mock_warning,
+            ):
+                result = loader._find_plugin_legacy('target_plugin', plugin_load_context)
+
+            self.assertFalse(result.resolved)
+            self.assertNotIn(unreadable_dir, loader._searched_paths)
+            mock_warning.assert_called_once()
+            self.assertIn('Error accessing plugin paths', mock_warning.call_args.args[0])
+            self.assertIn('Access denied', mock_warning.call_args.args[0])
