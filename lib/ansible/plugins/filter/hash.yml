@@ -1,5 +1,5 @@
 DOCUMENTATION:
-  name: checksum
+  name: hash
   version_added: "1.9"
   short_description: hash of input data
   description:
@@ -19,7 +19,7 @@ DOCUMENTATION:
 EXAMPLES: |
     # sha1_hash => "109f4b3c50d7b0df729d299bc6f8e9ef9066971f"
     sha1_hash: {{ 'test2' | hash('sha1') }}
-    # md5 => "5a105e8b9d40e1329780d62ea2265d8a"
+    # md5 => "ad0234829205b9033196ba818f7a872b"
     md5: {{ 'test2' | hash('md5') }}
 
 RETURN:
