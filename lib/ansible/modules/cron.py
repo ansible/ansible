@@ -38,6 +38,9 @@ options:
     description:
       - The specific user whose crontab should be modified.
       - When unset, this parameter defaults to the current user.
+      - Required when O(cron_file) is used with O(state=present) to manage a job,
+        since cron.d job lines include a user field. It is not required to manage
+        an environment variable in a O(cron_file), and is ignored in that case.
     type: str
   job:
     description:
@@ -60,7 +63,8 @@ options:
       - If this is a relative path, it is interpreted with respect to C(/etc/cron.d).
       - Many Linux distros expect (and some require) the filename portion to consist solely
         of upper- and lower-case letters, digits, underscores, and hyphens.
-      - Using this parameter requires you to specify the O(user) as well, unless O(state=absent).
+      - Using this parameter requires you to specify the O(user) as well, unless
+       O(state=absent) or O(env=True), since environment variable lines have no user field.
       - Either this parameter or O(name) is required.
     type: path
   backup:
@@ -199,10 +203,17 @@ EXAMPLES = r"""
     job: /srv/app
     insertafter: PATH
 
-- name: Creates a cron file under /etc/cron.d
+- name: Create an environment variable in a cron file under /etc/cron.d
   ansible.builtin.cron:
-    name: yum autoupdate
-    weekday: "2"
+    name: PATH
+    env: yes
+    value: /opt/bin:/usr/bin:/bin
+    cron_file: ansible_yum-autoupdate
+
+- name: Creates a cron file under /etc/cron.d
+ansible.builtin.cron:
+  name: yum autoupdate
+  weekday: "2"
     minute: "0"
     hour: "12"
     user: root
@@ -667,7 +678,7 @@ def main():
         module.fail_json(msg="Solaris does not support special_time=... or @reboot")
 
     if do_install:
-        if cron_file and not user:
+        if cron_file and not (user or env):
             module.fail_json(msg="To use cron_file=... parameter you must specify user=... as well")
 
         if job is None:
