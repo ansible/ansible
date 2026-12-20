@@ -100,9 +100,11 @@ from .venv import (
 )
 
 from .ssh import (
+    SSH_KEEPALIVE_OPTIONS,
     SshConnectionDetail,
     create_ssh_port_forwards,
     SshProcess,
+    ssh_options_to_str,
 )
 
 from .ansible_util import (
@@ -1710,6 +1712,9 @@ class WindowsRemoteProfile(RemoteProfile[WindowsRemoteConfig]):
 
         variables.update(ansible_connection=self.config.connection.split('+')[0])
         variables.update(WINDOWS_CONNECTION_VARIABLES[self.config.connection])
+
+        if variables['ansible_connection'] == 'ssh':
+            variables.update(ansible_ssh_common_args=ssh_options_to_str(SSH_KEEPALIVE_OPTIONS))
 
         if self.pwsh_interpreter_path:
             variables.update(ansible_pwsh_interpreter=self.pwsh_interpreter_path)
