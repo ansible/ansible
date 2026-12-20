@@ -211,14 +211,14 @@ EXAMPLES = r"""
     cron_file: ansible_yum-autoupdate
 
 - name: Creates a cron file under /etc/cron.d
-ansible.builtin.cron:
+  ansible.builtin.cron:
   name: yum autoupdate
   weekday: "2"
-    minute: "0"
-    hour: "12"
-    user: root
-    job: "YUMINTERACTIVE=0 /usr/sbin/yum-autoupdate"
-    cron_file: ansible_yum-autoupdate
+  minute: "0"
+  hour: "12"
+  user: root
+  job: "YUMINTERACTIVE=0 /usr/sbin/yum-autoupdate"
+  cron_file: ansible_yum-autoupdate
 
 - name: Removes a cron file from under /etc/cron.d
   ansible.builtin.cron:
