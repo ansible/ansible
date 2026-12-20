@@ -1,0 +1,6 @@
+bugfixes:
+  - cron - adding an environment variable to a ``cron_file`` incorrectly
+    required the ``user`` option, even though environment variable lines
+    have no user field. The ``user`` option is no longer required when
+    ``env=true`` is used with ``cron_file``
+    (https://github.com/ansible/ansible/issues/83682).
