@@ -1,0 +1,2 @@
+bugfixes:
+  - blockinfile - removing a block which is not in the file no longer reports a change and appends a newline when the last line of the file has none. ``prepend_newline`` and ``append_newline`` no longer add a blank line when ``block`` is empty.

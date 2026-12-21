@@ -367,7 +367,7 @@ def main():
         n0 = n1
 
     # Ensure there is a line separator before the block of lines to be inserted
-    if n0 > 0:
+    if blocklines and n0 > 0:
         if not lines[n0 - 1].endswith(line_separator):
             lines[n0 - 1] += line_separator
 
@@ -375,7 +375,7 @@ def main():
     # If yes, we need to add the blank line if we are not at the beginning of the file
     # and the previous line is not a blank line
     # In both cases, we need to shift by one on the right the inserting position of the block
-    if params['prepend_newline'] and present:
+    if params['prepend_newline'] and blocklines:
         if n0 != 0 and lines[n0 - 1] != line_separator:
             lines[n0:n0] = blank_line
             n0 += 1
@@ -386,7 +386,7 @@ def main():
     # After the block: check if we need to append a blank line
     # If yes, we need to add the blank line if we are not at the end of the file
     # and the line right after is not a blank line
-    if params['append_newline'] and present:
+    if params['append_newline'] and blocklines:
         line_after_block = n0 + len(blocklines)
         if line_after_block < len(lines) and lines[line_after_block] != line_separator:
             lines[line_after_block:line_after_block] = blank_line
