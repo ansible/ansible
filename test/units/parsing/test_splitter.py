@@ -129,12 +129,15 @@ SPLIT_DATA: tuple[tuple[str | None, list[str], dict[str, str]], ...] = (
     (u'\nOne\n  Two\n    Three\n',
         [u'\n', u'One\n ', u'Two\n   ', u'Three\n'],
         {u'_raw_params': u'\nOne\n  Two\n    Three\n'}),
-)
-
-SPLIT_ARGS_ESCAPED_BACKSLASH = (
-    (u'a="C:\\\\temp\\\\" b=c', [u'a="C:\\\\temp\\\\"', u'b=c']),
-    (u"a='x\\\\' b=c", [u"a='x\\\\'", u'b=c']),
-    (u'a="x\\\\\\" y" b=c', [u'a="x\\\\\\" y"', u'b=c']),
+    (u'a="C:\\\\temp\\\\" b=c',
+        [u'a="C:\\\\temp\\\\"', u'b=c'],
+        {u'a': u'C:\\temp\\', u'b': u'c'}),
+    (u"a='x\\\\' b=c",
+        [u"a='x\\\\'", u'b=c'],
+        {u'a': u'x\\', u'b': u'c'}),
+    (u'a="x\\\\\\" y" b=c',
+        [u'a="x\\\\\\" y"', u'b=c'],
+        {u'a': u'x\\" y', u'b': u'c'}),
 )
 
 PARSE_KV_CHECK_RAW = (
@@ -179,12 +182,3 @@ def test_split_args_error(args):
 def test_parse_kv_error(args):
     with pytest.raises(AnsibleParserError):
         parse_kv(args)
-
-
-@pytest.mark.parametrize("args, expected", SPLIT_ARGS_ESCAPED_BACKSLASH)
-def test_split_args_escaped_backslash_before_quote(args, expected):
-    assert split_args(args) == expected
-
-
-def test_parse_kv_escaped_backslash_before_closing_quote():
-    assert parse_kv('a="C:\\\\temp\\\\" b=c') == {'a': 'C:\\temp\\', 'b': 'c'}
