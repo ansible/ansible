@@ -17,10 +17,11 @@ DOCUMENTATION:
       type: raw
       required: true
     morekeys:
-      description: Indices or keys to extract from the initial result (subkeys/subindices).
-      type: list
-      elements: dictionary
-      required: true
+      description:
+        - Indices or keys to extract from the initial result (subkeys/subindices).
+        - Accepts either a single index/key, or a list of them to look up in sequence.
+      type: raw
+      required: false
 
 EXAMPLES: |
 
@@ -35,5 +36,5 @@ EXAMPLES: |
 
 RETURN:
   _value:
-    description: Resulting merge of supplied dictionaries.
-    type: dict
+    description: The value found in the container at the supplied index/key, after following any O(morekeys).
+    type: raw

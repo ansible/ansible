@@ -1,0 +1,8 @@
+minor_changes:
+  - extract filter - corrected the documented return value, which described the ``combine`` filter's
+    result, and the ``morekeys`` option, which was documented as a required list of dictionaries when
+    it is optional and accepts a single index/key or a list of them.
+  - shuffle filter - corrected the documented return value, which described the ``random`` filter's
+    result, and dropped the claim that the input may be a number.
+  - b64decode filter - corrected the description of the ``encoding`` option, which described the
+    ``b64encode`` conversion direction instead of the decoding one.

@@ -3,7 +3,14 @@ DOCUMENTATION:
   version_added: "2.13"
   short_description: Rekey a list of dicts into a dict using a member
   positional: _input, '_key', duplicates
-  description: Iterate over several iterables in parallel, producing tuples with an item from each one.
+  description:
+    - Takes a list of dictionaries, or a dictionary of dictionaries, and builds a new dictionary in which
+      each item is keyed by the value that item holds for the O(_key) member.
+    - The items themselves become the values of the new dictionary and are returned unchanged,
+      so the member used as the new key is still present inside each value.
+    - When the input is a dictionary, only its values are used; its original top-level keys are discarded.
+    - Every item must be a dictionary and must contain O(_key), otherwise an error is raised.
+    - By default it is an error for two items to share the same value for O(_key). See O(duplicates).
   options:
     _input:
       description: Original dictionary.
