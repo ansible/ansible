@@ -6,3 +6,12 @@ minor_changes:
     result, and dropped the claim that the input may be a number.
   - b64decode filter - corrected the description of the ``encoding`` option, which described the
     ``b64encode`` conversion direction instead of the decoding one.
+  - log filter - corrected the documented example, which was annotated with the base-10 result but
+    called ``log()``, returning the natural logarithm.
+  - root filter - corrected the documented example outputs, which were rounded rather than the values
+    actually returned, and renamed the examples to match what they compute.
+  - relpath filter - corrected the annotation on the documented example, which named a variable that
+    does not appear in it, and dropped a placeholder example that showed no result.
+  - win_splitdrive filter - corrected the documented examples that pipe through ``first`` and ``last``,
+    which showed their results as lists rather than the strings actually returned, and added the
+    missing expression to the UNC path example.
