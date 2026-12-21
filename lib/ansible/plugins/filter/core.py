@@ -460,15 +460,6 @@ def comment(text, style='plain', **kw):
         }
     }
 
-    if style == 'decoration':
-        display.deprecated(
-            msg="The 'decoration' value for the 'style' option of the 'comment' filter is deprecated.",
-            version='2.27',
-            help_text="Pass 'decoration' as a separate keyword argument to customize the comment marker.",
-            obj=style,
-        )
-        style = 'plain'
-
     if style not in comment_styles:
         raise AnsibleTemplatePluginError(
             message=f"Invalid style {style!r}.",

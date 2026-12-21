@@ -1,3 +1,0 @@
-deprecated_features:
-  - comment filter - the ``decoration`` value of the ``style`` option is deprecated and will be
-    removed in ansible-core 2.27. Use ``decoration`` as a separate keyword argument to customize the comment marker.

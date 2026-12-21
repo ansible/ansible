@@ -20,9 +20,6 @@ DOCUMENTATION:
         c: Prefix each line with C(//).
         cblock: Wrap the text in a C(/* ... */) block.
         xml: Wrap the text in an C(<!-- ... -->) block.
-        decoration:
-          Deprecated, and will be removed in ansible-core 2.27.
-          To customize the comment marker, pass the O(decoration) option instead of the V(decoration) style.
     decoration:
       description: Indicator for comment or intermediate comment depending on the style.
       type: string
