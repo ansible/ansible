@@ -19,6 +19,20 @@
 # Note: We install the yum package onto Fedora so that this will work on dnf systems
 # We want to test that for people who don't want to upgrade their systems.
 
+- block:
+    - name: Read pinned DNF releasever
+      slurp:
+        src: /etc/dnf/vars/releasever
+      register: releasever_slurp
+
+    - name: Set releasever
+      set_fact:
+        releasever: '{{ (releasever_slurp.content | b64decode | trim) }}'
+  rescue:
+    - name: Set releasever
+      set_fact:
+        releasever: '{{ ansible_facts.distribution_major_version }}'
+
 - include_tasks: dnf.yml
   when: (ansible_distribution == 'Fedora' and ansible_distribution_major_version is version('23', '>=')) or
         (ansible_distribution in ['RedHat', 'CentOS'] and ansible_distribution_major_version is version('8', '>='))
