@@ -1,5 +1,5 @@
 DOCUMENTATION:
-  name: human_redable
+  name: human_readable
   version_added: "historical"
   short_description: Make bytes/bits human-readable
   description:
