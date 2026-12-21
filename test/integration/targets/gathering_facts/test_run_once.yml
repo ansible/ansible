@@ -31,21 +31,19 @@
             path: /etc/ansible/facts.d/uuid.fact
             state: absent
 
-# https://github.com/ansible/ansible/issues/87415 -- run_once broadcasts one
-# templated result object to every target host; a later per-host fact update
-# on one of them must not leak onto the others via a shared cached dict.
-- hosts: facthost3,facthost4
+- name: Ensure host vars are not shared ref during runonce
+  hosts: facthost3,facthost4
   gather_facts: no
   tasks:
     - name: Gather initial facts with run_once
       facts_one:
-      run_once: True
+      run_once: true
 
     - name: Gather additional facts for one host
       facts_two:
       when: inventory_hostname == "facthost4"
 
-    - name: Assert the untouched host still has only its run_once facts
+    - name: Assert the untouched host still has only its run_once facts (custom cache module should catch shared refs)
       assert:
         that:
           - hostvars.facthost3.ansible_facts.factsone == 'from facts_one module'
@@ -62,3 +60,204 @@
           - hostvars.facthost4.ansible_facts.common_fact == 'also from facts_two module'
           - "hostvars.facthost4.ansible_facts.common_dict_fact == {'key_two': 'from facts_two', 'key_four': 'from facts_two'}"
         msg: "facthost4 did not receive its own per-host fact update"
+
+- name: reject nested objects shared between hosts when this fact is cached.
+  hosts: facthost3,facthost4
+  gather_facts: no
+  tasks:
+    - name: Set nested cacheable facts for the whole batch
+      set_fact:
+        hostref_cacheable:
+          nested:
+            value: shared
+          run_once_only: shared
+        cacheable: true
+      run_once: true
+
+    - name: Every host must see the run_once cacheable fact
+      assert:
+        that:
+          - ansible_facts.hostref_cacheable.nested.value == 'shared'
+
+    - name: Mutate the cacheable fact on one host only
+      set_fact:
+        hostref_cacheable:
+          nested:
+            value: "{{ inventory_hostname }}"
+          mutated_by: "{{ inventory_hostname }}"
+        cacheable: true
+      when: inventory_hostname == 'facthost4'
+
+    - name: The untouched host must retain the original cacheable fact
+      assert:
+        that:
+          - ansible_facts.hostref_cacheable.nested.value == 'shared'
+          - ansible_facts.hostref_cacheable.mutated_by is undefined
+      when: inventory_hostname == 'facthost3'
+
+    - name: The mutated host must see its own cacheable fact
+      assert:
+        that:
+          - ansible_facts.hostref_cacheable.nested.value == 'facthost4'
+          - ansible_facts.hostref_cacheable.mutated_by == 'facthost4'
+      when: inventory_hostname == 'facthost4'
+
+- name: ensure ephiemral factsfrom a non-cacheable set_fact are not shared refs in runonce.
+  hosts: facthost3,facthost4
+  gather_facts: no
+  tasks:
+    - name: Set a nested run_once fact for the whole batch
+      set_fact:
+        hostref_ephemeral:
+          nested:
+            value: shared
+          run_once_only: shared
+      run_once: true
+
+    - name: Every host must see the run_once fact
+      assert:
+        that:
+          - hostref_ephemeral.nested.value == 'shared'
+
+    - name: Mutate the run_once fact on one host only
+      set_fact:
+        hostref_ephemeral:
+          nested:
+            value: "{{ inventory_hostname }}"
+          mutated_by: "{{ inventory_hostname }}"
+      when: inventory_hostname == 'facthost4'
+
+    - name: The untouched host must retain the original run_once fact
+      assert:
+        that:
+          - hostref_ephemeral.nested.value == 'shared'
+          - hostref_ephemeral.mutated_by is undefined
+      when: inventory_hostname == 'facthost3'
+
+    - name: The mutated host must see its own fact
+      assert:
+        that:
+          - hostref_ephemeral.nested.value == 'facthost4'
+          - hostref_ephemeral.mutated_by == 'facthost4'
+      when: inventory_hostname == 'facthost4'
+
+- name: ensure include_vars are not shared ref in runonce
+  hosts: facthost3,facthost4
+  gather_facts: no
+  tasks:
+    - name: Include nested vars for the whole batch
+      include_vars:
+        file: vars/hostref_shared.yml
+      run_once: true
+
+    - name: Every host must see the run_once vars
+      assert:
+        that:
+          - hostref_include.nested.value == 'shared'
+
+    - name: Mutate the included vars on one host only
+      include_vars:
+        file: vars/hostref_per_host.yml
+      when: inventory_hostname == 'facthost4'
+
+    - name: The untouched host must retain the original run_once vars
+      assert:
+        that:
+          - hostref_include.nested.value == 'shared'
+          - hostref_include.mutated_by is undefined
+      when: inventory_hostname == 'facthost3'
+
+    - name: The mutated host must see its own included vars
+      assert:
+        that:
+          - hostref_include.nested.value == 'facthost4'
+          - hostref_include.mutated_by == 'facthost4'
+      when: inventory_hostname == 'facthost4'
+
+- name: ensure registered vars are not shared refs in runonce
+  hosts: facthost3,facthost4
+  gather_facts: no
+  tasks:
+    - name: Register a nested run_once result for the whole batch
+      debug:
+        msg:
+          nested:
+            value: shared
+          run_once_only: shared
+      run_once: true
+      register: hostref_registered
+
+    - name: Every host must see the run_once registered result
+      assert:
+        that:
+          - hostref_registered.msg.nested.value == 'shared'
+
+- hosts: facthost4
+  gather_facts: no
+  tasks:
+    - name: Mutate the registered result on one host only
+      debug:
+        msg:
+          nested:
+            value: "{{ inventory_hostname }}"
+          mutated_by: "{{ inventory_hostname }}"
+      register: hostref_registered
+
+- hosts: facthost3,facthost4
+  gather_facts: no
+  tasks:
+    - name: The untouched host must retain the original registered result
+      assert:
+        that:
+          - hostref_registered.msg.nested.value == 'shared'
+          - hostref_registered.msg.mutated_by is undefined
+      when: inventory_hostname == 'facthost3'
+
+    - name: The mutated host must see its own registered result
+      assert:
+        that:
+          - hostref_registered.msg.nested.value == 'facthost4'
+          - hostref_registered.msg.mutated_by == 'facthost4'
+      when: inventory_hostname == 'facthost4'
+
+#NOTE: this is diff than `register:` for now, but note in code to unify these paths (see RPFIX-9)
+- name: ensure 'REGISTERED' vars via action plugin is not shared ref in runoncef
+  hosts: facthost3,facthost4
+  gather_facts: no
+  tasks:
+    - name: Register nested vars at REGISTER_VARS for the whole batch
+      hostref_register:
+        vars:
+          hostref_register_layer:
+            nested:
+              value: shared
+            run_once_only: shared
+      run_once: true
+
+    - name: Every host must see the run_once REGISTER_VARS value
+      assert:
+        that:
+          - hostref_register_layer.nested.value == 'shared'
+
+    - name: Mutate the REGISTER_VARS value on one host only
+      hostref_register:
+        vars:
+          hostref_register_layer:
+            nested:
+              value: "{{ inventory_hostname }}"
+            mutated_by: "{{ inventory_hostname }}"
+      when: inventory_hostname == 'facthost4'
+
+    - name: The untouched host must retain the original REGISTER_VARS value
+      assert:
+        that:
+          - hostref_register_layer.nested.value == 'shared'
+          - hostref_register_layer.mutated_by is undefined
+      when: inventory_hostname == 'facthost3'
+
+    - name: The mutated host must see its own REGISTER_VARS value
+      assert:
+        that:
+          - hostref_register_layer.nested.value == 'facthost4'
+          - hostref_register_layer.mutated_by == 'facthost4'
+      when: inventory_hostname == 'facthost4'
