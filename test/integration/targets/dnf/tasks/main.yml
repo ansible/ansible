@@ -5,6 +5,20 @@
 - set_fact:
     dnf5: "{{ (ansible_distribution == 'RedHat' and ansible_distribution_major_version | int > 10) or ansible_distribution == 'Fedora' }}"
 
+- block:
+    - name: Read pinned DNF releasever
+      slurp:
+        src: /etc/dnf/vars/releasever
+      register: releasever_slurp
+
+    - name: Set releasever
+      set_fact:
+        releasever: '{{ (releasever_slurp.content | b64decode | trim) }}'
+  rescue:
+    - name: Set releasever
+      set_fact:
+        releasever: '{{ ansible_facts.distribution_major_version }}'
+
 - when:
     - dnf5
     - test_auto_install | default(false)  # NOTE ensure one of dnf, dnf-oldest or dnf-latest sets test_auto_install
