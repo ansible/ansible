@@ -1,0 +1,2 @@
+bugfixes:
+  - shuffle - a ``seed`` of ``0`` is no longer ignored, so the result is repeatable as documented.
