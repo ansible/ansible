@@ -1,0 +1,4 @@
+hostref_include:
+  nested:
+    value: shared
+  run_once_only: shared
