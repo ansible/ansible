@@ -17,6 +17,20 @@
 # along with Ansible.  If not, see <http://www.gnu.org/licenses/>.
 
 - block:
+    - name: Read pinned DNF releasever
+      slurp:
+        src: /etc/dnf/vars/releasever
+      register: releasever_slurp
+
+    - name: Set releasever
+      set_fact:
+        releasever: '{{ (releasever_slurp.content | b64decode | trim) }}'
+  rescue:
+    - name: Set releasever
+      set_fact:
+        releasever: '{{ ansible_facts.distribution_major_version }}'
+
+- block:
     - include_tasks: dnf.yml
     - include_tasks: skip_broken_and_nobest.yml
     - block:

@@ -5,7 +5,7 @@
 
 # This will drag in > 200 MB.
 - name: attempt installroot
-  dnf: name=sos installroot="/{{ dnfroot.stdout }}/" disable_gpg_check=yes releasever={{ansible_facts['distribution_major_version']}}
+  dnf: name=sos installroot="/{{ dnfroot.stdout }}/" disable_gpg_check=yes releasever={{releasever}}
   register: dnf_result
 
 - name: check sos with rpm in installroot

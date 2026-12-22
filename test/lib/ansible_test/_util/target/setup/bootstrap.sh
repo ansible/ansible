@@ -93,6 +93,23 @@ install_pip() {
     fi
 }
 
+switch_eus()
+{
+    if [ -e /etc/dnf/vars/releasever ]; then
+        return
+    fi
+
+    if ! command -v rhui-eus-switch > /dev/null; then
+        return
+    fi
+
+    . /etc/os-release
+    minor="${VERSION_ID#*.}"
+    if [ "$(( minor % 2 ))" -eq 0 ]; then
+        rhui-eus-switch "$VERSION_ID"
+    fi
+}
+
 bootstrap_remote_alpine()
 {
     py_pkg_prefix="py3"
@@ -308,6 +325,8 @@ bootstrap_remote_rhel_9()
 
 bootstrap_remote_rhel_10()
 {
+    switch_eus
+
     py_pkg_prefix="python3"
 
     packages="
