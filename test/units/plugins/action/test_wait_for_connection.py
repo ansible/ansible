@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from ansible.errors import AnsibleActionFail, AnsibleError
 from ansible.playbook.task import Task
 from ansible.plugins.action.wait_for_connection import ActionModule, TimedOutException
 
@@ -190,37 +191,12 @@ def test_non_positive_sleep_skips_sleeping(action_plugin, monkeypatch, sleep):
     assert clock.sleep_calls == []
 
 
-@pytest.mark.parametrize(
-    'timeout, connect_timeout',
-    [
-        (10, -1),
-        (-1, 1),
-    ],
-)
-def test_negative_limits_make_no_attempt(action_plugin, monkeypatch, timeout, connect_timeout):
-    """A negative timeout or connect_timeout fails cleanly before any attempt."""
-    clock = FakeClock()
-    monkeypatch.setattr(time, 'monotonic', clock.monotonic)
-    monkeypatch.setattr(time, 'sleep', clock.sleep)
-
-    attempts = []
-
-    def what(attempt_timeout):
-        attempts.append(attempt_timeout)
-
-    with pytest.raises(TimedOutException, match='timed out waiting for test'):
-        action_plugin.do_until_success_or_timeout(
-            what, timeout=timeout, connect_timeout=connect_timeout, what_desc='test',
-        )
-
-    assert attempts == []
-
-
 class FakeConnection:
     """A connection plugin that records option changes."""
 
-    def __init__(self):
-        self.options = {'timeout': 10, 'reconnection_retries': 3}
+    def __init__(self, options=None, fail_on_set=False):
+        self.options = {'timeout': 10, 'reconnection_retries': 3} if options is None else dict(options)
+        self.fail_on_set = fail_on_set
         self.set_calls = []
         self._shell = SimpleNamespace(tmpdir='/tmp')
 
@@ -232,10 +208,36 @@ class FakeConnection:
 
     def set_option(self, option, value):
         self.set_calls.append((option, value))
+        if self.fail_on_set:
+            raise AnsibleError(f"cannot set {option}")
         self.options[option] = value
 
     def reset(self):
         pass
+
+
+def _make_action(mocker, connection, args=None):
+    task = mocker.MagicMock(Task)
+    task.action = 'wait_for_connection'
+    task.args = {} if args is None else args
+    task.async_val = False
+    task.check_mode = False
+    action = ActionModule(task, connection, mocker.MagicMock(), None, None)
+    mocker.patch.object(action, '_execute_module', return_value={'ping': 'pong'})
+    mocker.patch.object(action, '_remove_tmp_path', return_value=None)
+    return action
+
+
+@pytest.mark.parametrize('args, match', [({'timeout': -1}, 'timeout'), ({'connect_timeout': -5}, 'connect_timeout')])
+def test_run_rejects_negative_timeouts(mocker, args, match):
+    """Negative timeout or connect_timeout raises AnsibleActionFail."""
+    connection = FakeConnection()
+    action_plugin = _make_action(mocker, connection, args=args)
+
+    with pytest.raises(AnsibleActionFail, match=match):
+        action_plugin.run(task_vars={})
+
+    assert connection.set_calls == []
 
 
 def test_run_sets_and_restores_connection_options(mocker, monkeypatch):
@@ -280,6 +282,32 @@ def test_run_sets_and_restores_connection_options(mocker, monkeypatch):
     ]
 
 
+@pytest.mark.parametrize(
+    'initial_options, expected_calls',
+    [
+        ({'connection_timeout': None}, [('connection_timeout', 5), ('connection_timeout', None)]),
+        ({'connection_timeout': 30}, [('connection_timeout', 5), ('connection_timeout', 30)]),
+    ],
+)
+def test_run_supports_connection_timeout_option(mocker, initial_options, expected_calls):
+    """Plugins exposing connection_timeout (e.g. WinRM, PSRP) are set and restored."""
+    connection = FakeConnection(options=initial_options)
+    result = _make_action(mocker, connection).run(task_vars={})
+
+    assert 'failed' not in result
+    assert connection.set_calls == expected_calls
+    assert connection.options == initial_options
+
+
+def test_run_handles_ansible_error_from_set_option(mocker):
+    """An AnsibleError from set_option is caught without breaking the wait."""
+    connection = FakeConnection(fail_on_set=True)
+    result = _make_action(mocker, connection).run(task_vars={})
+
+    assert 'failed' not in result
+    assert connection.set_calls == [('reconnection_retries', 0), ('timeout', 5)]
+
+
 def test_run_restores_connection_options_after_timeout(mocker, monkeypatch):
     """The finally block restores the options even when the wait fails."""
     clock = FakeClock()
@@ -305,20 +333,9 @@ def test_run_restores_connection_options_after_timeout(mocker, monkeypatch):
 
 
 def test_run_leaves_connections_without_timeout_options_alone(mocker):
-    """local and WinRM expose neither timeout nor reconnection_retries."""
-    task = mocker.MagicMock(Task)
-    task.action = 'wait_for_connection'
-    task.args = {}
-    task.async_val = False
-    task.check_mode = False
-
-    connection = FakeConnection()
-    connection.options = {}
-    action_plugin = ActionModule(task, connection, mocker.MagicMock(), None, None)
-    mocker.patch.object(action_plugin, '_execute_module', return_value={'ping': 'pong'})
-    mocker.patch.object(action_plugin, '_remove_tmp_path', return_value=None)
-
-    result = action_plugin.run(task_vars={})
+    """Connection plugins without timeout options (e.g. local) are left untouched."""
+    connection = FakeConnection(options={})
+    result = _make_action(mocker, connection).run(task_vars={})
 
     assert 'failed' not in result
     assert connection.set_calls == []

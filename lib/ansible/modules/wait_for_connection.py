@@ -22,6 +22,7 @@ options:
   connect_timeout:
     description:
     - Maximum number of seconds to wait for a connection to happen before closing and retrying.
+    - Must be a non-negative integer; negative values are not allowed.
     - Set to V(0) to wait without a per-attempt timeout (still bounded by O(timeout) when non-zero).
     type: int
     default: 5
@@ -38,6 +39,7 @@ options:
   timeout:
     description:
     - Maximum number of seconds to wait for.
+    - Must be a non-negative integer; negative values are not allowed.
     - Set to V(0) to wait indefinitely.
     type: int
     default: 600
@@ -59,9 +61,8 @@ attributes:
         details: As long as there is a connection plugin
         platforms: all
 notes:
-- The reported C(elapsed) value is truncated to whole seconds. Because connection
-  timeouts are whole seconds too, a failed wait can last up to one second longer
-  than O(timeout).
+- Because connection timeouts are whole seconds, a failed wait can last up to
+  one second longer than O(timeout).
 seealso:
 - module: ansible.builtin.wait_for
 - module: ansible.windows.win_wait_for
@@ -121,8 +122,8 @@ EXAMPLES = r"""
 
 RETURN = r"""
 elapsed:
-  description: The number of seconds that elapsed waiting for the connection to appear.
+  description: The number of seconds that elapsed waiting for the connection to appear, truncated to whole seconds.
   returned: always
-  type: float
-  sample: 23.1
+  type: int
+  sample: 23
 """

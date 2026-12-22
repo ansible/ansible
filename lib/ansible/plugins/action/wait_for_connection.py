@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 import time
 
+from ansible.errors import AnsibleActionFail, AnsibleError
 from ansible.module_utils.common.text.converters import to_text
 from ansible.plugins.action import ActionBase
 from ansible.utils.display import Display
@@ -51,9 +52,6 @@ class ActionModule(ActionBase):
                 time_left = max_end_time - time.monotonic()
                 if time_left <= 0:
                     break
-
-            if connect_timeout < 0:
-                break
 
             # Connection plugin timeouts are whole seconds, so give the attempt
             # the time left rounded up. It can then finish up to one second
@@ -100,6 +98,10 @@ class ActionModule(ActionBase):
         sleep = int(self._task.args.get('sleep', self.DEFAULT_SLEEP))
         timeout = int(self._task.args.get('timeout', self.DEFAULT_TIMEOUT))
 
+        for name, val in (('connect_timeout', connect_timeout), ('timeout', timeout)):
+            if val < 0:
+                raise AnsibleActionFail(f"'{name}' must be a non-negative integer, got {val}")
+
         if self._task.check_mode:
             display.vvv("wait_for_connection: not executing in check_mode")
             return dict(skipped=True,  # deprecated: description='returning skipped from actions/modules' core_version='2.25'
@@ -109,12 +111,20 @@ class ActionModule(ActionBase):
         result = super(ActionModule, self).run(tmp, task_vars)
         del tmp  # tmp no longer has any effect
 
-        original_connection_timeout = None
-        original_reconnection_retries = None
-        if self._connection.has_option('timeout'):
-            original_connection_timeout = self._connection.get_option('timeout')
-        if self._connection.has_option('reconnection_retries'):
-            original_reconnection_retries = self._connection.get_option('reconnection_retries')
+        timeout_option = next(
+            (opt for opt in ('connection_timeout', 'timeout') if self._connection.has_option(opt)),
+            None,
+        )
+        saved_options = {}
+
+        def set_connection_option(option, value):
+            try:
+                original = self._connection.get_option(option) if option not in saved_options else None
+                self._connection.set_option(option, value)
+            except AnsibleError as e:
+                display.debug("wait_for_connection: failed to set connection option '%s': %s" % (option, to_text(e)))
+            else:
+                saved_options.setdefault(option, original)
 
         def ping_module_test(attempt_timeout):
             """ Test ping module, if available """
@@ -122,14 +132,15 @@ class ActionModule(ActionBase):
             # re-run interpreter discovery if we ran it in the first iteration
             if self._discovered_interpreter_key:
                 task_vars['ansible_facts'].pop(self._discovered_interpreter_key, None)
+
+            if timeout_option:
+                set_connection_option(timeout_option, attempt_timeout)
+
             # call connection reset between runs if it's there
             try:
                 self._connection.reset()
             except AttributeError:
                 pass
-
-            if original_connection_timeout is not None:
-                self._connection.set_option('timeout', attempt_timeout)
 
             ping_result = self._execute_module(module_name='ansible.legacy.ping', module_args=dict(), task_vars=task_vars)
 
@@ -148,8 +159,8 @@ class ActionModule(ActionBase):
                 self.do_until_success_or_timeout(self._connection.transport_test, timeout, connect_timeout, what_desc="connection port up", sleep=sleep)
 
             # The outer loop owns retries, so do not let the connection plugin retry inside one attempt.
-            if original_reconnection_retries is not None:
-                self._connection.set_option('reconnection_retries', 0)
+            if self._connection.has_option('reconnection_retries'):
+                set_connection_option('reconnection_retries', 0)
 
             # Use the ping module test to determine end-to-end connectivity
             self.do_until_success_or_timeout(ping_module_test, timeout, connect_timeout, what_desc="ping module test", sleep=sleep)
@@ -158,10 +169,8 @@ class ActionModule(ActionBase):
             result['failed'] = True
             result['msg'] = to_text(e)
         finally:
-            if original_connection_timeout is not None:
-                self._connection.set_option('timeout', original_connection_timeout)
-            if original_reconnection_retries is not None:
-                self._connection.set_option('reconnection_retries', original_reconnection_retries)
+            for option, value in reversed(saved_options.items()):
+                set_connection_option(option, value)
 
         elapsed = time.monotonic() - start
         result['elapsed'] = int(elapsed)
