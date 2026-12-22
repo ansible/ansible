@@ -1,0 +1,41 @@
+- block:
+    - name: Create valid and invalid UTF-8 names
+      command:
+        chdir: "{{ remote_tmp_dir_test }}"
+        argv:
+          - "{{ ansible_python_interpreter }}"
+          - -c
+          - |
+            import os
+            os.mkdir(b'names')
+            open("names/café.txt".encode("utf-8"), "wb").close()
+            open(b'names/bad-\xff.txt', 'wb').close()
+            os.mkdir(b'names/dir-\xfe')
+            open(b'names/dir-\xfe/child.txt', 'wb').close()
+
+    - name: Search a tree containing non-UTF-8 names
+      find:
+        paths: "{{ remote_tmp_dir_test }}/names"
+        recurse: true
+      register: find_names
+
+    - name: Check that invalid names are reported without descending into invalid directories
+      vars:
+        bad_file: '{{ remote_tmp_dir_test }}/names/bad-\xff.txt'
+        bad_dir: '{{ remote_tmp_dir_test }}/names/dir-\xfe'
+      assert:
+        that:
+          - find_names.examined == 3
+          - find_names.matched == 1
+          - find_names.files[0].path == remote_tmp_dir_test ~ '/names/café.txt'
+          - find_names.skipped_paths | length == 2
+          - bad_file in find_names.skipped_paths
+          - bad_dir in find_names.skipped_paths
+          - find_names.warnings | select('search', 'UTF-8') | list | length == 2
+
+  always:
+    # The file module includes invalid names in its deletion diff.
+    - name: Remove the test tree without returning its contents
+      command:
+        cmd: rm -rf names
+        chdir: "{{ remote_tmp_dir_test }}"
