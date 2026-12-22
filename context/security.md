@@ -7,7 +7,7 @@ For reporting a vulnerability, see the [security policy](../.github/SECURITY.md)
 
 ansible-core distinguishes trusted content from untrusted data.
 
-Trusted content is anything the user authors or explicitly selects on the controller: playbooks, templates, static inventory, variables files, and configuration.
+Trusted content is anything the user authors or explicitly selects on the controller: playbooks, templates, inventory, variables files, and configuration.
 It executes with the user's authority, so malicious trusted content is not an ansible-core vulnerability.
 
 Everything else is untrusted data, and the boundaries below exist to keep untrusted data from executing as trusted content.
