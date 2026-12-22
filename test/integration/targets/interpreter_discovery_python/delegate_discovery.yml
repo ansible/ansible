@@ -1,0 +1,28 @@
+- name: Add local hosts for delegated interpreter discovery
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Add hosts using interpreter discovery
+      ansible.builtin.add_host:
+        name: "{{ item }}"
+        ansible_connection: local
+        ansible_python_interpreter: auto
+      loop:
+        - discovery_play_host
+        - discovery_delegate_host
+
+- name: Test interpreter discovery on a delegated task
+  hosts: discovery_play_host
+  gather_facts: false
+  tasks:
+    - name: Trigger discovery on the delegated host
+      ansible.builtin.ping:
+      delegate_to: discovery_delegate_host
+      register: delegated_ping
+
+    - name: Check the discovery warning names the delegated host
+      ansible.builtin.assert:
+        that:
+          - delegated_ping.warnings | length == 1
+          - delegated_ping.warnings[0] is search("Host 'discovery_delegate_host' is using the discovered Python interpreter")
+          - delegated_ping.warnings[0] is not search("Host 'discovery_play_host'")
