@@ -1343,7 +1343,7 @@ class AnsibleModule(object):
             no_log = arg_opts.get('no_log', None)
 
             # try to proactively capture password/passphrase fields
-            if no_log is None and PASSWORD_MATCH.search(param):
+            if no_log is None and PASSWORD_MATCH.search(param) and arg_opts.get('type') not in ('bool', 'path') and not arg_opts.get('choices'):
                 log_args[param] = 'NOT_LOGGING_PASSWORD'
                 self.warn('Module did not set no_log for %s' % param)
             elif self.boolean(no_log):
