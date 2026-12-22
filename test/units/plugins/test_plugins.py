@@ -20,10 +20,11 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 
 import unittest
 from unittest.mock import patch, MagicMock
-from ansible.plugins.loader import PluginLoader, PluginPathContext
+from ansible.plugins.loader import PluginLoadContext, PluginLoader, PluginPathContext
 
 
 class TestErrors(unittest.TestCase):
@@ -132,3 +133,30 @@ class TestErrors(unittest.TestCase):
 
         self.assertIn(os.path.join(fixture_path, 'import_fixture.py'), pl._module_cache)
         self.assertNotIn('/path/to/import_fixture.py', pl._module_cache)
+
+    def test_find_plugin_legacy_unreadable_first_dir(self):
+        real_listdir = os.listdir
+        with tempfile.TemporaryDirectory() as tmpdir:
+            unreadable = os.path.join(tmpdir, 'unreadable')
+            readable = os.path.join(tmpdir, 'readable')
+            os.mkdir(unreadable)
+            os.mkdir(readable)
+            plugin_path = os.path.join(readable, 'target_plugin.py')
+            open(plugin_path, 'w').close()
+
+            def fake_listdir(path):
+                if path == os.fsencode(unreadable):
+                    raise PermissionError('Permission denied')
+                return real_listdir(path)
+
+            pl = PluginLoader('test_unreadable_88078', 'ansible.plugins.action', None, 'action_plugins')
+            context = PluginLoadContext(plugin_type='action', legacy_package_name='ansible.plugins.action')
+            with patch.object(pl, '_get_paths_with_context',
+                              return_value=[PluginPathContext(unreadable, False), PluginPathContext(readable, False)]), \
+                    patch('ansible.plugins.loader.os.listdir', side_effect=fake_listdir), \
+                    patch('ansible.plugins.loader.display.warning') as mock_warning:
+                result = pl._find_plugin_legacy('target_plugin', context, suffix='')
+
+            self.assertTrue(result.resolved)
+            self.assertEqual(result.plugin_resolved_path, plugin_path)
+            mock_warning.assert_called_once()
