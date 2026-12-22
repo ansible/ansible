@@ -20,6 +20,9 @@ This file provides guidance to Claude Code (claude.ai/code) and other compatible
 Always verify any new dependencies or suggested libraries are license-compatible.
 This is non-negotiable -- licensing violations can create serious legal issues for the project.
 
+## ⚠️ CRITICAL: Security Reporting
+Follow the [security reporting guidelines](.github/SECURITY.md).
+
 ## General Principles
 
 When reviewing code, don't flag issues that `ansible-test sanity` already catches.
@@ -45,6 +48,7 @@ gh pr diff <number>                                       # See all changes
 **Critical Reminders:**
 
 - **Licensing**: See [Licensing Requirements](context/licensing.md) - GPLv3/BSD-2-Clause only
+- **Security**: See [Security Requirements](context/security.md) - Security principals and surface, use when doing security analysis.
 - **Testing**: See [running-tests](context/running-tests.md) for `ansible-test` commands and container selection
 
 ## Helping Developers with CI Failures
