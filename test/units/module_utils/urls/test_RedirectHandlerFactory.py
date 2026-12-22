@@ -203,3 +203,31 @@ def test_redir_custom_default_ports_keep_credentials(request_body, mocker):
     inst.redirect_request(req, request_body, 307, '307 Temporary Redirect', {}, 'https://ansible.com:8443/')
     req_mock.assert_called_once_with('https://ansible.com:8443/', data=None, headers={'Authorization': 'Basic dXNlcjpwYXNz'}, method='GET',
                                      origin_req_host='ansible.com', unverifiable=True)
+
+
+@pytest.mark.parametrize('url, newurl', [
+    ('https://ansible.com:443/', 'https://ansible.com/'),   # the destination's implicit port is 8443, not 443
+    ('https://ansible.com/', 'https://ansible.com:443/'),   # the original's implicit port is 8443, not 443
+])
+def test_redir_custom_default_ports_strip_credentials(request_body, mocker, url, newurl):
+    # Overriding https replaces 443, it does not add to it: 443 is now a foreign port.
+    req = urllib.request.Request(url)
+    req.headers = {'Authorization': 'Basic dXNlcjpwYXNz', 'Cookie': 'session=abc'}
+
+    req_mock = mocker.patch('ansible.module_utils.urls.urllib.request.Request')
+    handler = HTTPRedirectHandler('all', default_ports={'https': 8443})
+    inst = handler()
+
+    inst.redirect_request(req, request_body, 307, '307 Temporary Redirect', {}, newurl)
+    req_mock.assert_called_once_with(newurl, data=None, headers={}, method='GET',
+                                     origin_req_host='ansible.com', unverifiable=True)
+
+
+@pytest.mark.parametrize('default_ports, expected', [
+    ({'HTTPS': 8443}, {'http': 80, 'https': 8443}),             # urlparse lowercases the scheme
+    ({'https': '8443'}, {'http': 80, 'https': 8443}),           # a port given as a string
+    ({1: 80}, {'http': 80, 'https': 443, '1': 80}),             # a non-string key is not a TypeError
+])
+def test_redir_custom_default_ports_normalized(default_ports, expected):
+    inst = HTTPRedirectHandler('all', default_ports=default_ports)()
+    assert inst.default_ports == expected

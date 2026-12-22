@@ -427,7 +427,10 @@ class HTTPRedirectHandler(urllib.request.HTTPRedirectHandler):
         # Ports assumed for a URL that does not state one, per scheme. Used to
         # decide whether a redirect stays within the origin of the original
         # request; see ``_is_cross_origin_redirect``.
-        self.default_ports = dict(_DEFAULT_PORTS, **(default_ports or {}))
+        # An entry for a scheme that already has a default replaces it. Schemes
+        # are lowercased to match ``urlparse``, which lowercases the scheme.
+        ports = {str(scheme).lower(): int(port) for scheme, port in (default_ports or {}).items()}
+        self.default_ports = {**_DEFAULT_PORTS, **ports}
 
     def __call__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -870,7 +873,9 @@ class Request:
         :kwarg unredirected_headers: (optional) A list of headers to not attach on a redirected request
         :kwarg redirect_default_ports: (optional) Dict mapping a URL scheme to the port assumed when a URL
             states none, used to decide whether a redirect stays within the origin of the original request.
-            Extends the defaults ``{'http': 80, 'https': 443}``
+            Merged over the defaults ``{'http': 80, 'https': 443}``: an entry for ``http`` or ``https``
+            replaces the built-in port, so ``{'https': 8443}`` makes ``https://host/`` the same origin as
+            ``https://host:8443/`` and a different origin from ``https://host:443/``
         :kwarg decompress: (optional) Whether to attempt to decompress gzip content-encoded responses
         :kwarg ciphers: (optional) List of ciphers to use
         :kwarg use_netrc: (optional) Boolean determining whether to use credentials from ~/.netrc file
