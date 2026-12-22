@@ -1309,7 +1309,7 @@ class AnsibleModule(object):
             no_log = arg_opts.get('no_log', None)
 
             # try to proactively capture password/passphrase fields
-            if no_log is None and PASSWORD_MATCH.search(param):
+            if no_log is None and PASSWORD_MATCH.search(param) and arg_opts.get('type') not in ('bool', 'path') and not arg_opts.get('choices'):
                 value = '$REDACTED$'
                 self.warn(f'Module did not set no_log for {prefix}{param}')
             elif self.boolean(no_log):
