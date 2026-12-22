@@ -211,7 +211,7 @@ class RoleMixin(object):
                             # select first-found role
                             if entry not in found_names:
                                 found_names.add(entry)
-                                # None here stands for 'colleciton', which stand alone roles dont have
+                                # None here stands for 'collection', which stand alone roles dont have
                                 # makes downstream code simpler by having same structure as collection roles
                                 found.add((entry, None, role_path))
                         # only read first existing spec
@@ -1306,7 +1306,7 @@ class DocCLI(CLI, RoleMixin):
                     for ignore in DocCLI.IGNORE:
                         for item in conf[config]:
                             if display.verbosity > 0 and 'version_added' in item:
-                                item['added_in'] = DocCLI._format_version_added(item['version_added'], item.get('version_added_colleciton', 'ansible-core'))
+                                item['added_in'] = DocCLI._format_version_added(item['version_added'], item.get('version_added_collection', 'ansible-core'))
                             if ignore in item:
                                 del item[ignore]
 
