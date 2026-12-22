@@ -21,6 +21,7 @@ Always verify any new dependencies or suggested libraries are license-compatible
 This is non-negotiable -- licensing violations can create serious legal issues for the project.
 
 ## ⚠️ CRITICAL: Security Reporting
+
 Follow the [security reporting guidelines](.github/SECURITY.md).
 
 ## General Principles

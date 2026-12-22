@@ -40,35 +40,43 @@ Cache locations are configured on the controller an attacker who can modify them
 ### Callbacks
 
 `CallbackTaskResult.result` is the intended native-type boundary for callback plugins.
-Tag loss from `transform_to_native_types()` at this boundary is expected and backwards compatibile behavior, not a security issue.
+Tag loss from `transform_to_native_types()` at this boundary is expected and backwards compatible behavior, not a security issue.
 Reapplying `TrustedAsTemplate`, or exposing vault or secret data past this boundary, is a boundary bug.
 
 ### Galaxy and VCS downloads
 
 Downloaded or cloned roles and collections are hostile until installed.
-Install-time handling (archive extraction, path normalization, metadata parsing, signature verification, token forwarding) must be safe against malicious input, regardless of the named source.
+Install-time handling (archive extraction, path normalization, metadata parsing, signature verification, token forwarding)
+must be safe against malicious input, regardless of the named source.
 After installation, content executes with the user's authority, malicious behavior at that point is trusted content behavior.
 
 ### Filesystem and temporary paths
 
-Default filesystem operations on managed hosts (`remote_tmp`, module temporary directories, recursive directory creation, `fetch`/`copy` paths, `atomic_move`) must be safe against same-host symlink and path races on hostile hosts.
+Default filesystem operations on managed hosts (`remote_tmp`, module temporary directories, recursive directory creation,
+`fetch`/`copy` paths, `atomic_move`) must be safe against same-host symlink and path races on hostile hosts.
 Path traversal and unsafe multi-depth directory creation are recurring bug classes.
-The `unsafe_writes` option is not an explicit user opt-in to these risks, it is an opt in for operations that are not safe against multiple concurrent access.
-Controller local writes fed by remote data (fetch destinations, callback output, caches, temporary files) are security sensitive surfaces, but not when the locations are defined from controller defined data.
+The `unsafe_writes` option in some modules and the `makedirs_safe` function are not security related, they are about data integrity.
+Controller local writes fed by remote data (fetch destinations, callback output, caches, temporary files) are security sensitive surfaces,
+but not when the locations are defined from controller defined data.
 
 ## Secret disclosure
 
 Unintentional secret disclosure (no_log, registered secrets) is considered a CVE in ansible-core.
-All output surfaces are in scope: result dictionaries, failure diagnostics and exception events, warnings and deprecations (including source-context snippets), tracebacks, diffs, callback artifacts such as JUnit XML, caches, temporary files, and CI artifacts, with the exception of debug output.
+All output surfaces are in scope: result dictionaries, failure diagnostics and exception events, warnings and deprecations
+(including source-context snippets), tracebacks, diffs, callback artifacts such as JUnit XML, caches, temporary files, and CI artifacts,
+with the exception of debug output.
 
 - Tasks with `no_log: true` must censor all task data at all of these surfaces equally, using the standard censored message applied to the result dictionary.
 - At the level of a module's option `no_log: true` at a module argument level must censor just the value of that option.
 - registered secrets must also censor in the same way.
-- Censorship must cover parallel event objects, not only the result dictionary. When it applies, `CallbackTaskResult.exception` must return a redacted error summary, preserving the summary type and metadata so callbacks keep functioning.
+- Censorship must cover parallel event objects, not only the result dictionary.
+  When it applies, `CallbackTaskResult.exception` must return a redacted error summary,
+  preserving the summary type and metadata so callbacks keep functioning.
 - Masking must preserve the shape of callback data (for example, a truthy `exception` marker).
 - Assume failure text contains secret material (API responses, command stderr, connection strings, token-derived URLs).
 - Trusted content deliberately printing a secret is user behavior, not a framework leak.
-- Plugin authors are responsible for following these security practices, while ansible core will do it's best to avoid accidental disclosures it is not mandated to prevent explicit disclosures done by a 3rd party plugin.
+- Plugin authors are responsible for following these security practices, while ansible core will do it's best to avoid accidental disclosures
+  it is not mandated to prevent explicit disclosures done by a 3rd party plugin.
 
 ## What is not a security issue
 
@@ -78,8 +86,11 @@ All output surfaces are in scope: result dictionaries, failure diagnostics and e
 
 ## Working on security changes
 
-- Security fixes follow the normal PR flow; agents recommend, maintainers approve. Fix scope, backports, and disclosure are maintainer decisions.
-- Prefer a minimal reproducer over a broad PR: the smallest playbook, module, or plugin showing expected versus actual behavior, plus the targeted ansible-test command that proves it and relevant environment details (see [running-tests](running-tests.md)).
-- Fix boundary violations with the smallest change that preserves compatibility; avoid broad refactors of boundary-holding subsystems (executor, templating, inventory, strategy, loader).
+- Agents recommend, maintainers approve. Fix scope, backports, and disclosure are maintainer decisions.
+- Prefer a minimal reproducer over a broad PR: the smallest playbook, module, or plugin showing expected versus actual behavior,
+  plus the targeted ansible-test command that proves it and relevant environment details (see [running-tests](running-tests.md)).
+- Fix boundary violations with the smallest change that preserves compatibility;
+  avoid broad refactors of boundary-holding subsystems (executor, templating, inventory, strategy, loader).
 - Characterize existing behavior before changing legacy areas (see [deprecation](deprecation.md)).
-- Fixes must include tests for the security behavior, covering both task-level `no_log` and result-level `_ansible_no_log` where applicable, plus a changelog fragment (see [writing-tests](writing-tests.md) and [documentation-standards](documentation-standards.md)).
+- Fixes must include tests for the security behavior, covering both task-level `no_log` and result-level `_ansible_no_log` where applicable,
+  plus a changelog fragment (see [writing-tests](writing-tests.md) and [documentation-standards](documentation-standards.md)).
