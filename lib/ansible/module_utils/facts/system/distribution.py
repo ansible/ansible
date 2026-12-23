@@ -395,6 +395,11 @@ class DistributionFiles:
             if version:
                 debian_facts['distribution_version'] = version.group(1)
                 debian_facts['distribution_major_version'] = version.group(1).split('.')[0]
+            ubuntu_codename = re.search(r'^UBUNTU_CODENAME=(.*)', data, re.MULTILINE)
+            if ubuntu_codename:
+                codename = ubuntu_codename.group(1).strip().strip(DistributionFiles.STRIP_QUOTES).strip()
+                if codename:
+                    debian_facts['distribution_ubuntu_codename'] = codename
         elif 'UOS' in data or 'Uos' in data or 'uos' in data:
             # The RHEL-based UnionTech OS Server variants are handled by
             # parse_distribution_file_UnionTech via the dedicated OSDIST_LIST entry,

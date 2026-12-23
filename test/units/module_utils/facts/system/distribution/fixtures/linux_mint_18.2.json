@@ -9,6 +9,7 @@
         "distribution_release": "sonya",
         "distribution": "Linux Mint",
         "distribution_major_version": "18",
+        "distribution_ubuntu_codename": "xenial",
         "os_family": "Debian",
         "distribution_version": "18.2"
     },
