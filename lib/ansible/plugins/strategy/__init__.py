@@ -55,6 +55,7 @@ from ansible._internal import _task, _rpc_host
 
 if t.TYPE_CHECKING:
     from ansible.playbook.role_include import IncludeRole
+    from ansible.vars.manager import V
 
 display = Display()
 
@@ -486,7 +487,7 @@ class StrategyBase:
                 continue
 
             if not handler.cached_name:
-                def variables_factory() -> dict[str, t.Any]:
+                def variables_factory() -> V:
                     return self._variable_manager.get_vars(
                         play=iterator._play,
                         task=handler,
