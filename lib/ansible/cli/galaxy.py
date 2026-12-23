@@ -1486,19 +1486,36 @@ class GalaxyCLI(CLI):
             # query the galaxy API for the role data
 
             if role.install_info is not None:
-                if role.install_info['version'] != role.version or force:
-                    if force:
-                        display.display('- changing role %s from %s to %s' %
-                                        (role.name, role.install_info['version'], role.version or "unspecified"))
-                        role.remove()
-                    else:
-                        display.warning('- %s (%s) is already installed - use --force to change version to %s' %
-                                        (role.name, role.install_info['version'], role.version or "unspecified"))
-                        continue
+                if force:
+                    display.display('- changing role %s from %s to %s' %
+                                    (role.name, role.install_info['version'], role.version or "unspecified"))
+                    role.remove()
+                elif role.version is None:
+                    display.warning(
+                        '- %s (%s) is already installed - use --force to change version to unspecified' %
+                        (role.name, role.install_info['version'])
+                    )
+                    continue
                 else:
-                    if not force:
-                        display.display('- %s is already installed, skipping.' % str(role))
+                    try:
+                        from ansible.module_utils.compat.version import LooseVersion
+                        if LooseVersion(to_text(role.install_info['version'])) == LooseVersion(to_text(role.version)):
+                            display.display('- %s is already installed, skipping.' % str(role))
+                            continue
+                        elif LooseVersion(to_text(role.install_info['version'])) > LooseVersion(to_text(role.version)):
+                            display.warning(
+                                '- refusing to downgrade role %s from %s to %s; use --force to replace it' %
+                                (role.name, role.install_info['version'], role.version)
+                            )
+                            continue
+                    except (TypeError, ValueError):
+                        display.warning(
+                            '- unable to compare installed version %s with requested version %s for %s; '
+                            'use --force to replace it' %
+                            (role.install_info['version'], role.version, role.name)
+                        )
                         continue
+                    # Requested version is newer: continue to role.install().
 
             try:
                 installed = role.install()
