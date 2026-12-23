@@ -1,3 +1,0 @@
-minor_changes:
-  - rekey_on_member filter - corrected the documented description, which described the behavior of the
-    ``zip`` filter instead of this one.
