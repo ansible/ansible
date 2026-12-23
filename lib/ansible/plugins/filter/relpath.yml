@@ -21,6 +21,8 @@ EXAMPLES: |
   # testing => ../test/me.txt
   testing: "{{ '/tmp/test/me.txt' | relpath('/tmp/other/') }}"
 
+  otherrelpath: "{{ mypath | relpath(mydir) }}"
+
 RETURN:
   _value:
     description: The relative path.

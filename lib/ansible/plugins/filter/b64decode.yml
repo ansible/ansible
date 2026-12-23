@@ -17,7 +17,7 @@ DOCUMENTATION:
       required: true
     encoding:
       description:
-        - The encoding to use to transform the decoded byte string into a text string.
+        - The encoding to use to transform the byte string into a text string.
         - Defaults to using 'utf-8'.
       type: string
       required: false

@@ -17,8 +17,8 @@ DOCUMENTATION:
 
 EXAMPLES: |
 
-  # => 8.000000000000002
-  fiveroot: "{{ 32768 | root(5) }}"
+  # => 8
+  fiveroot: "{{ 32768 | root(5) | int }}"
 
   # => 2.0
   sqrt_of_4: "{{ 4 | root }}"

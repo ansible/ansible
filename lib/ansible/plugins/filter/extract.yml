@@ -17,10 +17,9 @@ DOCUMENTATION:
       type: raw
       required: true
     morekeys:
-      description:
-        - Indices or keys to extract from the initial result (subkeys/subindices).
-        - Accepts either a single index/key, or a list of them to look up in sequence.
-      type: raw
+      description: Indices or keys to extract from the initial result (subkeys/subindices).
+      type: list
+      elements: dictionary
       required: false
 
 EXAMPLES: |
