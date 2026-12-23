@@ -1,0 +1,70 @@
+# test for https://github.com/ansible/ansible/issues/88015
+# branch names are passed to git as list arguments, so they must not be shell quoted
+
+- name: SPECIAL-BRANCH-NAME | Clean up the directories
+  file:
+    state: absent
+    path: "{{ item }}"
+  with_items:
+    - "{{ repo_dir }}/special_branch"
+    - "{{ checkout_dir }}"
+
+- name: SPECIAL-BRANCH-NAME | Create a directory
+  file:
+    name: "{{ repo_dir }}/special_branch"
+    state: directory
+
+- name: SPECIAL-BRANCH-NAME | Initialise a repo whose HEAD is a branch with parentheses in its name
+  shell: |
+    set -eEu
+
+    git init
+    git checkout -b 'release(1)'
+    echo "88015" > a
+    git add a
+    git commit -m "88015"
+  args:
+    chdir: "{{ repo_dir }}/special_branch"
+
+- name: SPECIAL-BRANCH-NAME | Clone the repo at HEAD
+  git:
+    repo: "{{ repo_dir }}/special_branch"
+    dest: "{{ checkout_dir }}"
+    version: HEAD
+  register: special_clone
+
+- name: SPECIAL-BRANCH-NAME | Add a commit to the source repo
+  shell: |
+    set -eEu
+
+    echo "update" >> a
+    git commit -am "update"
+  args:
+    chdir: "{{ repo_dir }}/special_branch"
+
+- name: SPECIAL-BRANCH-NAME | Update the existing checkout at HEAD
+  git:
+    repo: "{{ repo_dir }}/special_branch"
+    dest: "{{ checkout_dir }}"
+    version: HEAD
+  register: special_update
+
+- name: SPECIAL-BRANCH-NAME | rev-parse the source repo
+  command: git rev-parse HEAD
+  args:
+    chdir: "{{ repo_dir }}/special_branch"
+  register: special_source_head
+
+- assert:
+    that:
+      - special_clone is changed
+      - special_update is changed
+      - special_update.after == special_source_head.stdout
+
+- name: SPECIAL-BRANCH-NAME | Clean up the directories
+  file:
+    state: absent
+    path: "{{ item }}"
+  with_items:
+    - "{{ repo_dir }}/special_branch"
+    - "{{ checkout_dir }}"
