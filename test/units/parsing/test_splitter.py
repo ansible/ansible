@@ -129,6 +129,15 @@ SPLIT_DATA: tuple[tuple[str | None, list[str], dict[str, str]], ...] = (
     (u'\nOne\n  Two\n    Three\n',
         [u'\n', u'One\n ', u'Two\n   ', u'Three\n'],
         {u'_raw_params': u'\nOne\n  Two\n    Three\n'}),
+    (u'a="C:\\\\temp\\\\" b=c',
+        [u'a="C:\\\\temp\\\\"', u'b=c'],
+        {u'a': u'C:\\temp\\', u'b': u'c'}),
+    (u"a='x\\\\' b=c",
+        [u"a='x\\\\'", u'b=c'],
+        {u'a': u'x\\', u'b': u'c'}),
+    (u'a="x\\\\\\" y" b=c',
+        [u'a="x\\\\\\" y"', u'b=c'],
+        {u'a': u'x\\" y', u'b': u'c'}),
 )
 
 PARSE_KV_CHECK_RAW = (
