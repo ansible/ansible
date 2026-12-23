@@ -1,0 +1,2 @@
+bugfixes:
+  - ansible-doc - Exit without an error message or traceback when the process reading its output exits early, such as when piping to ``head``.
