@@ -15,7 +15,7 @@ DOCUMENTATION:
       type: str
       required: true
     _regex:
-      description: Regular expression string that defines the match.
+      description: Python regular expression string that defines the match.
       type: str
     multiline:
       description: Search across line endings if V(True), do not if otherwise.
