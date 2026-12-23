@@ -96,3 +96,24 @@
       assert:
         that:
           - ansible_facts.getent_shadow['ansibulluser'][3] == '0'
+
+    # https://github.com/ansible/ansible/issues/78222
+    - name: Try to set maximum expiration as a user that cannot read or update the shadow database
+      user:
+        name: ansibulluser
+        password_expire_max: 20
+      become: true
+      become_user: nobody
+      register: pass_max_unprivileged
+      ignore_errors: true
+
+    - name: Get shadow data for ansibulluser
+      getent:
+        database: shadow
+        key: ansibulluser
+
+    - name: Ensure the failure was reported and the password max expiration was not changed
+      assert:
+        that:
+          - pass_max_unprivileged is failed
+          - ansible_facts.getent_shadow['ansibulluser'][3] == '0'
