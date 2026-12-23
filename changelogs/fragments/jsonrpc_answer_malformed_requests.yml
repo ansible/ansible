@@ -1,0 +1,2 @@
+bugfixes:
+  - ansible-connection - ``JsonRpcServer.handle_request()`` now answers a malformed request with a JSON-RPC error (``-32700``/``-32600``/``-32602``) instead of raising, which terminated the persistent connection worker for the rest of the task.
