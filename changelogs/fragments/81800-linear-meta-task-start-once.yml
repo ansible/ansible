@@ -1,2 +1,4 @@
 bugfixes:
   - linear strategy - send the task start callback once for a ``meta`` task instead of once per host, so the task banner is no longer repeated for each host (https://github.com/ansible/ansible/issues/81800).
+  - meta - send ``v2_runner_on_start`` and ``v2_runner_on_ok`` for each host that an explicit ``flush_handlers``, ``end_host``, ``end_role``, ``reset_connection`` or ``noop`` task ran for, so these tasks are reported per host (https://github.com/ansible/ansible/issues/81800).
+  - "meta - show the ``META: ending role`` message of ``end_role`` with ``-vv``, as it is shown for the other actions."

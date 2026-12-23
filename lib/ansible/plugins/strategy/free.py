@@ -175,6 +175,7 @@ class StrategyModule(StrategyBase):
                             if self._host_pinned:
                                 meta_task_dummy_results_count += 1
                                 workers_free -= 1
+                            self._send_meta_task_start(task)
                             self._execute_meta(task, play_context, iterator, target_host=host)
                         else:
                             # handle step if needed, skip meta actions as they are used internally
