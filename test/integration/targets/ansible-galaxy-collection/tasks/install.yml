@@ -436,6 +436,9 @@
     - namespace: namespace2
       name: name
       version: "1.0.0"
+    - namespace: namespace3
+      name: name
+      version: "1.0.0"
     - namespace: namespace7
       name: name
       version: "1.0.0"
@@ -445,6 +448,25 @@
   vars:
     version_url: '{{ galaxy_ng_server }}/v3/collections/{{ item.namespace }}/{{ item.name }}/versions/{{ item.version }}/'
     version_data: "{{ lookup('url', version_url, username=galaxy_user, password=galaxy_password, force_basic_auth=true)|from_json }}"
+
+- name: install a collection from a tarball with a keyring - {{ test_id }}
+  command: ansible-galaxy collection install {{ galaxy_dir }}/namespace3.tar.gz --force --keyring {{ gpg_homedir }}/pubring.kbx {{ item.cli_opts }}
+  environment:
+    ANSIBLE_COLLECTIONS_PATH: '{{ galaxy_dir }}/ansible_collections'
+    ANSIBLE_NOCOLOR: True
+    ANSIBLE_FORCE_COLOR: False
+  register: tarball_signature
+  failed_when: (tarball_signature.rc == 0) != item.expect_success or item.expected_output not in tarball_signature.stdout ~ tarball_signature.stderr
+  loop:
+    - cli_opts: ""
+      expect_success: true
+      expected_output: "namespace3.name:1.0.0 was installed successfully"
+    - cli_opts: "--signature file://{{ gpg_homedir }}/namespace1-name1-1.0.0-MANIFEST.json.asc"
+      expect_success: false
+      expected_output: "Not installing namespace3.name because GnuPG signature verification failed."
+    - cli_opts: "--signature file://{{ gpg_homedir }}/namespace3-name-1.0.0-MANIFEST.json.asc --required-valid-signature-count +1"
+      expect_success: true
+      expected_output: "namespace3.name:1.0.0 was installed successfully"
 
 - name: rewrite requirements file with collections and signatures
   copy:

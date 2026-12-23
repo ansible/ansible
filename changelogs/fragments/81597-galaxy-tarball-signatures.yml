@@ -1,0 +1,4 @@
+bugfixes:
+  - >-
+    ansible-galaxy collection install - fix a traceback when installing a collection from a tarball with a GnuPG keyring configured,
+    and verify the signatures supplied for the tarball (https://github.com/ansible/ansible/issues/81597).
