@@ -268,8 +268,17 @@ class CollectionDependencyProvider(AbstractProvider):
                     except ValueError as ex:
                         raise ValueError(version_err) from ex
 
+            # Concrete artifacts required user provided signature(s).
+            signatures: list[str] = []
+            if self._include_signatures:
+                for requirement in requirements:
+                    signatures.extend(
+                        get_signature_from_source(source)
+                        for source in requirement.signature_sources or []
+                    )
+
             return [
-                Candidate(fqcn, version, _none_src_server, first_req.type, None)
+                Candidate(fqcn, version, _none_src_server, first_req.type, frozenset(signatures))
                 for version, _none_src_server in coll_versions
             ]
 

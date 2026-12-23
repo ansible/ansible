@@ -76,6 +76,13 @@
 
 - include_tasks: setup_gpg.yml
 
+- name: test GnuPG signature verification of locally built collections
+  include_tasks: install_offline_signatures.yml
+  args:
+    apply:
+      environment:
+        ANSIBLE_CONFIG: '{{ galaxy_dir }}/ansible.cfg'
+
 # Stores the cached test version number index as we run install many times
 - set_fact:
     cache_version_build: 0

@@ -382,9 +382,12 @@ def verify_local_collection(local_collection, remote_collection, artifacts_manag
 
 
 def verify_file_signatures(fqcn, manifest_file, detached_signatures, keyring, required_successful_count, ignore_signature_errors):
-    # type: (str, str, list[str], str, str, list[str]) -> bool
+    # type: (str, str, list[str] | None, str, str, list[str]) -> bool
     successful = 0
     error_messages = []
+
+    if detached_signatures is None:
+        raise AnsibleError(f"Cannot verify signatures for {fqcn}, none provided.")
 
     signature_count_requirements = re.match(SIGNATURE_COUNT_RE, required_successful_count).groupdict()
 

@@ -1,0 +1,2 @@
+bugfixes:
+  - ansible-galaxy - fix collection install errors when an invalid/no signature was encountered.
