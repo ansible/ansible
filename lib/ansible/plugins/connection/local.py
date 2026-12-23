@@ -35,6 +35,8 @@ DOCUMENTATION = """
         - The remote user is ignored, the user with which the ansible CLI was executed is used instead.
 """
 
+import errno
+import fcntl
 import functools
 import getpass
 import os
@@ -42,6 +44,7 @@ import pty
 import selectors
 import shutil
 import subprocess
+import termios
 import time
 import typing as t
 
@@ -53,6 +56,26 @@ from ansible.utils.display import Display
 from ansible.utils.path import unfrackpath
 
 display = Display()
+
+
+# TIOCSCTTY is not available on every platform; without it the PTY is only used as stdin, as before.
+_CAN_SET_CONTROLLING_TTY = hasattr(termios, 'TIOCSCTTY')
+
+
+def _set_controlling_tty(err_fd: int) -> None:
+    """Attach stdin (the allocated PTY secondary) as the child session's controlling terminal, on a best-effort basis."""
+    try:
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    except OSError as ex:
+        try:
+            os.write(err_fd, str(ex).encode('utf-8', errors='surrogateescape'))
+        except OSError:
+            pass
+    finally:
+        try:
+            os.close(err_fd)
+        except OSError:
+            pass
 
 
 class Connection(ConnectionBase):
@@ -106,6 +129,9 @@ class Connection(ConnectionBase):
 
         pty_primary = None
         stdin = subprocess.PIPE
+        ctty_err_r: int | None = None
+        ctty_err_w: int | None = None
+        popen_kwargs: dict[str, t.Any] = {}
         if sudoable and self.become and self.become.expect_prompt() and not self.get_option('pipelining'):
             # Create a pty if sudoable for privilege escalation that needs it.
             # Falls back to using a standard pipe if this fails, which may
@@ -115,41 +141,84 @@ class Connection(ConnectionBase):
                 pty_primary, stdin = pty.openpty()
             except OSError as ex:
                 display.debug(f"Unable to open pty: {ex}")
+            else:
+                if getattr(self.become, 'require_tty', False):
+                    if _CAN_SET_CONTROLLING_TTY:
+                        try:
+                            ctty_err_r, ctty_err_w = os.pipe()
+                        except OSError as ex:
+                            display.warning(f"Unable to set controlling terminal for become pty: {ex}")
+                        else:
+                            # Become plugins that declare `require_tty` may open /dev/tty directly (such as doas), so start a
+                            # new session with the PTY secondary as its controlling terminal.
+                            popen_kwargs['start_new_session'] = True
+                            popen_kwargs['pass_fds'] = (ctty_err_w,)
+                            popen_kwargs['preexec_fn'] = functools.partial(_set_controlling_tty, ctty_err_w)
+                    else:
+                        display.debug("Unable to set controlling terminal for become pty: TIOCSCTTY is not available on this platform")
 
-        p = subprocess.Popen(
-            cmd,
-            shell=isinstance(cmd, (str, bytes)),
-            executable=executable,
-            cwd=self.cwd,
-            stdin=stdin,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
+        try:
+            p = subprocess.Popen(
+                cmd,
+                shell=isinstance(cmd, (str, bytes)),
+                executable=executable,
+                cwd=self.cwd,
+                stdin=stdin,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                **popen_kwargs,
+            )
+        except BaseException:
+            for fd in (stdin if pty_primary is not None else None, pty_primary, ctty_err_r, ctty_err_w):
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+            raise
 
-        # if we created a pty, we can close the other half of the pty now, otherwise primary is stdin
-        if pty_primary is not None:
-            os.close(stdin)
+        try:
+            # if we created a pty, we can close the other half of the pty now, otherwise primary is stdin
+            if pty_primary is not None:
+                os.close(stdin)
 
-        display.debug("done running command with Popen()")
+            if ctty_err_w is not None:
+                os.close(ctty_err_w)
+                ctty_err_w = None
 
-        become_stdout_bytes, become_stderr_bytes = self._ensure_become_success(p, pty_primary, sudoable)
+            if ctty_err_r is not None:
+                try:
+                    ctty_err = os.read(ctty_err_r, 4096)
+                finally:
+                    os.close(ctty_err_r)
+                    ctty_err_r = None
+                if ctty_err:
+                    display.warning(f"Unable to set controlling terminal for become pty: {to_text(ctty_err)}")
 
-        display.debug("getting output with communicate()")
-        stdout, stderr = p.communicate(in_data)
-        display.debug("done communicating")
+            display.debug("done running command with Popen()")
+
+            become_stdout_bytes, become_stderr_bytes = self._ensure_become_success(p, pty_primary, sudoable)
+
+            display.debug("getting output with communicate()")
+            stdout, stderr = p.communicate(in_data)
+            display.debug("done communicating")
+        finally:
+            # finally, close any remaining fds, if they were created
+            for fd in (ctty_err_w, ctty_err_r, pty_primary):
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
 
         # preserve output from privilege escalation stage as `bytes`; it may contain actual output (eg `raw`) or error messages
         stdout = become_stdout_bytes + stdout
         stderr = become_stderr_bytes + stderr
 
-        # finally, close the other half of the pty, if it was created
-        if pty_primary:
-            os.close(pty_primary)
-
         display.debug("done with local.exec_command()")
         return p.returncode, stdout, stderr
 
-    def _ensure_become_success(self, p: subprocess.Popen, pty_primary: int, sudoable: bool) -> tuple[bytes, bytes]:
+    def _ensure_become_success(self, p: subprocess.Popen, pty_primary: int | None, sudoable: bool) -> tuple[bytes, bytes]:
         """
         Ensure that become succeeds, returning a tuple containing stdout captured after success and all stderr.
         Returns immediately if `self.become` or `sudoable` are False, or `build_become_command` was not called, without performing any additional checks.
@@ -160,8 +229,10 @@ class Connection(ConnectionBase):
         start_seconds = time.monotonic()
         become_stdout = bytearray()
         become_stderr = bytearray()
+        become_pty = bytearray()
         last_stdout_prompt_offset = 0
         last_stderr_prompt_offset = 0
+        last_pty_prompt_offset = 0
 
         # map the buffers to their associated stream for the selector reads
         become_capture = {
@@ -186,14 +257,21 @@ class Connection(ConnectionBase):
             if become_stderr:
                 error_message += f'\n>>> Standard Error\n{to_text(bytes(become_stderr))}'
 
+            if become_pty and not sent_password:
+                error_message += f'\n>>> Terminal Output\n{to_text(bytes(become_pty))}'
+
             return error_message
 
         os.set_blocking(p.stdout.fileno(), False)
         os.set_blocking(p.stderr.fileno(), False)
+        if pty_primary is not None:
+            os.set_blocking(pty_primary, False)
 
         with selectors.DefaultSelector() as selector:
             selector.register(p.stdout, selectors.EVENT_READ, 'stdout')
             selector.register(p.stderr, selectors.EVENT_READ, 'stderr')
+            if pty_primary is not None:
+                selector.register(pty_primary, selectors.EVENT_READ, 'pty')
 
             while not self.become.check_success(become_stdout):
                 if not selector.get_map():  # we only reach end of stream after all descriptors are EOF
@@ -201,13 +279,15 @@ class Connection(ConnectionBase):
 
                 if expect_password_prompt and (
                     self.become.check_password_prompt(bytes(become_stdout[last_stdout_prompt_offset:])) or
-                    self.become.check_password_prompt(bytes(become_stderr[last_stderr_prompt_offset:]))
+                    self.become.check_password_prompt(bytes(become_stderr[last_stderr_prompt_offset:])) or
+                    self.become.check_password_prompt(bytes(become_pty[last_pty_prompt_offset:]))
                 ):
                     if sent_password:
                         raise AnsibleError(become_error_msg('Duplicate become password prompt encountered'))
 
                     last_stdout_prompt_offset = len(become_stdout)
                     last_stderr_prompt_offset = len(become_stderr)
+                    last_pty_prompt_offset = len(become_pty)
 
                     password_to_send = to_bytes(self.become.get_option('become_pass') or '') + b'\n'
 
@@ -228,15 +308,33 @@ class Connection(ConnectionBase):
 
                 # read all content (non-blocking) from streams that signaled available input and append to the associated buffer
                 for key, event in events:
-                    obj = t.cast(t.BinaryIO, key.fileobj)
+                    if key.data == 'pty':
+                        try:
+                            chunk = os.read(t.cast(int, key.fileobj), 4096)
+                        except BlockingIOError:
+                            continue
+                        except OSError as ex:
+                            if ex.errno == errno.EIO:
+                                chunk = b''
+                            else:
+                                raise
 
-                    if chunk := obj.read():
-                        become_capture[obj] += chunk
+                        if chunk:
+                            become_pty += chunk
+                        else:
+                            selector.unregister(key.fileobj)  # EOF/EIO on PTY primary, stop polling it
                     else:
-                        selector.unregister(obj)  # EOF on this obj, stop polling it
+                        obj = t.cast(t.BinaryIO, key.fileobj)
+
+                        if chunk := obj.read():
+                            become_capture[obj] += chunk
+                        else:
+                            selector.unregister(obj)  # EOF on this obj, stop polling it
 
         os.set_blocking(p.stdout.fileno(), True)
         os.set_blocking(p.stderr.fileno(), True)
+        if pty_primary is not None:
+            os.set_blocking(pty_primary, True)
 
         become_stdout_bytes = bytes(become_stdout)
         become_stderr_bytes = bytes(become_stderr)
