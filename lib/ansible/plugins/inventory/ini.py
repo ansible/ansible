@@ -132,9 +132,9 @@ class InventoryModule(BaseFileInventoryPlugin):
                 valid = False
             elif ext != '.ini' and origin == 'default':
                 self.display.deprecated(
-                    msg=f"The ini inventory plugin will require a '.ini' extension for inventory sources.",
+                    msg=f"The ini inventory plugin will require a '.ini' extension for inventory sources, got '{ext}' for '{path}'.",
                     version='2.26',
-                    help_text=f"Rename the inventory source to use a '.ini' extension or set the 'strict_extension'"
+                    help_text="Rename the inventory source to use a '.ini' extension or set the 'strict_extension'"
                     " option to False to keep the current behavior.",
                 )
         return valid
