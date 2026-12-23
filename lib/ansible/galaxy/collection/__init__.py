@@ -387,7 +387,8 @@ def verify_file_signatures(fqcn, manifest_file, detached_signatures, keyring, re
     error_messages = []
 
     if detached_signatures is None:
-        raise AnsibleError(f"Cannot verify signatures for {fqcn}, none provided.")
+        # candidates without any signatures may pass None instead of an empty iterable
+        detached_signatures = []
 
     signature_count_requirements = re.match(SIGNATURE_COUNT_RE, required_successful_count).groupdict()
 
