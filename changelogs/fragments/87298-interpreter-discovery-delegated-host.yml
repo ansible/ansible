@@ -1,0 +1,2 @@
+bugfixes:
+  - interpreter discovery - use the delegated host name in discovery warnings and verbose messages when a task uses ``delegate_to`` (https://github.com/ansible/ansible/issues/87298).
