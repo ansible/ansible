@@ -1311,7 +1311,7 @@ class Connection(ConnectionBase):
                         display.vvv(u'Escalation failed', host=self.host)
                         self._terminate_process(p)
                         self._flags['become_error'] = False
-                        raise AnsibleError('Incorrect %s password' % self.become.name)
+                        raise AnsibleAuthenticationFailure(f'Incorrect {self.become.name} password')
                     elif self._flags['become_nopasswd_error']:
                         display.vvv(u'Escalation requires password', host=self.host)
                         self._terminate_process(p)
@@ -1323,7 +1323,7 @@ class Connection(ConnectionBase):
                         display.vvv(u'Escalation prompt repeated', host=self.host)
                         self._terminate_process(p)
                         self._flags['become_prompt'] = False
-                        raise AnsibleError('Incorrect %s password' % self.become.name)
+                        raise AnsibleAuthenticationFailure(f'Incorrect {self.become.name} password')
 
                 # Once we're sure that the privilege escalation prompt, if any, has
                 # been dealt with, we can send any initial data and start waiting
