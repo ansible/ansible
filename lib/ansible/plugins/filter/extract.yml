@@ -35,5 +35,5 @@ EXAMPLES: |
 
 RETURN:
   _value:
-    description: The value found in the container at the supplied index/key, after following any O(morekeys).
-    type: raw
+    description: The extracted value(s).
+    type: list
