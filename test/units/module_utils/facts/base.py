@@ -17,23 +17,26 @@
 
 from __future__ import annotations
 
+import typing as t
 import unittest
 from unittest.mock import Mock, patch
+
+from ansible.module_utils.facts.collector import BaseFactCollector
 
 
 class BaseFactsTest(unittest.TestCase):
     # just a base class, not an actual test
     __test__ = False
 
-    gather_subset = ['all']
-    valid_subsets = None
-    fact_namespace = None
-    collector_class = None
+    gather_subset: list[str] = ['all']
+    valid_subsets: list[str] | set[str] | frozenset[str] | None = None
+    fact_namespace: str | None = None
+    collector_class: type[BaseFactCollector] | None = None
 
     # a dict ansible_facts. Some fact collectors depend on facts gathered by
     # other collectors (like 'ansible_architecture' or 'ansible_system') which
     # can be passed via the collected_facts arg to collect()
-    collected_facts = None
+    collected_facts: dict[str, t.Any] | None = None
 
     def _mock_module(self):
         mock_module = Mock()
