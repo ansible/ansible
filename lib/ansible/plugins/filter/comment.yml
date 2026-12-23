@@ -14,7 +14,12 @@ DOCUMENTATION:
       description: Comment style to use.
       type: string
       default: plain
-      choices: ['plain', 'decoration', 'erlang', 'c', 'cblock', 'xml']
+      choices:
+        plain: Prefix each line with C(#).
+        erlang: Prefix each line with C(%).
+        c: Prefix each line with C(//).
+        cblock: Wrap the text in a C(/* ... */) block.
+        xml: Wrap the text in an C(<!-- ... -->) block.
     decoration:
       description: Indicator for comment or intermediate comment depending on the style.
       type: string
@@ -50,8 +55,11 @@ EXAMPLES: |
     #               #
     commented: "{{ 'Plain style (default)' | comment }}"
 
+    # doubled => "##\n## Hello\n##"
+    doubled: "{{ 'Hello' | comment(decoration='## ') }}"
+
     # not going to show that here ...
-    verycustom: "{{ "Custom style" | comment('plain', prefix='#######\n#', postfix='#\n#######\n   ###\n    #') }}"
+    verycustom: "{{ 'Custom style' | comment('plain', prefix='#######\n#', postfix='#\n#######\n   ###\n    #') }}"
 
 
 RETURN:
