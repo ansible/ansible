@@ -18,6 +18,8 @@ short_description: Return a list of files based on specific criteria
 description:
     - Return a list of files based on specific criteria. Multiple criteria are AND'd together.
     - For Windows targets, use the M(ansible.windows.win_find) module instead.
+    - Entries whose names cannot be encoded as UTF-8 are skipped with a warning.
+      The module does not descend into these directories and reports the paths with escaped bytes in RV(skipped_paths).
     - This module does not use the C(find) command, it is a much simpler and slower Python implementation.
       It is intended for small and simple uses. Those that need the extra power or speed and have expertise
       with the UNIX command, should use it directly.
@@ -609,6 +611,19 @@ def main():
                             # Empty the list used by os.walk to avoid traversing deeper unnecessarily
                             del dirs[:]
                             continue
+
+                    try:
+                        fsname.encode('utf-8')
+                    except UnicodeEncodeError:
+                        # Preserve the original bytes for diagnostics without returning surrogate escapes.
+                        display_path = os.fsencode(fsname).replace(b'\\', b'\\\\').decode('utf-8', errors='backslashreplace')
+                        skipped[display_path] = 'Path is not valid UTF-8'
+                        module.warn(f"Skipped entry {display_path!r} because its path is not valid UTF-8.")
+                        has_warnings = True
+                        if fsobj in dirs:
+                            dirs.remove(fsobj)
+                        continue
+
                     if os.path.basename(fsname).startswith('.') and not params['hidden']:
                         continue
 
