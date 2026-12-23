@@ -36,8 +36,9 @@ from ansible.errors import AnsibleError, AnsibleTemplateError
 from ansible.executor.play_iterator import IteratingStates, PlayIterator
 from ansible.executor.process.worker import WorkerProcess
 from ansible._internal._task import WireTaskResult, HostTaskResult
-from ansible.executor.task_queue_manager import CallbackSend, DisplaySend, PromptSend, TaskQueueManager
-from ansible.module_utils.common.text.converters import to_text
+from ansible.executor.task_queue_manager import CallbackSend, DisplaySend, PromptSend, PluginLoaded, TaskQueueManager
+from ansible.plugins.loader import load_plugin
+from ansible.module_utils.common.text.converters import to_text, to_native
 from ansible.module_utils.connection import Connection, ConnectionError
 from ansible.playbook.handler import Handler
 from ansible.playbook.helpers import load_list_of_blocks
@@ -118,6 +119,11 @@ def results_thread_main(strategy: StrategyBase) -> None:
                 result = strategy._convert_wire_task_result_to_host_task_result(result)
                 with strategy._results_lock:
                     strategy._results.append(result)
+            elif isinstance(result, PluginLoaded):
+                try:
+                    load_plugin(result.plugin_type, result.name, collection_list=result.collection_list)
+                except Exception as e:
+                    display.warning(f"Failed to load plugin {result.name!r} (from {result.path}) loaded in a worker: {to_native(e)}")
             elif isinstance(result, PromptSend):
                 try:
                     value = display.prompt_until(

@@ -40,6 +40,7 @@ from ansible.parsing.dataloader import DataLoader
 from ansible.playbook.task import Task
 from ansible.playbook.play_context import PlayContext
 from ansible.utils.context_objects import CLIArgs
+from ansible.plugins.loader import set_plugin_load_notifier
 from ansible.utils.display import Display
 from ansible.utils.multiprocessing import context as multiprocessing_context
 from ansible.vars.manager import VariableManager
@@ -182,6 +183,9 @@ class WorkerProcess(multiprocessing_context.Process):  # type: ignore[name-defin
             display.error(f'Could not detach from stdio: {e}')
             os._exit(1)
 
+    def _notify_plugin_loaded(self, plugin_type: str, name: str, path: str, collection_list: list[str] | None = None) -> None:
+        self._final_q.send_plugin_loaded(plugin_type=plugin_type, name=name, path=path, collection_list=collection_list)
+
     def run(self) -> None:
         """
         Wrap _run() to ensure no possibility an errant exception can cause
@@ -194,6 +198,8 @@ class WorkerProcess(multiprocessing_context.Process):  # type: ignore[name-defin
         """
         # Set the queue on Display so calls to Display.display are proxied over the queue
         display.set_queue(self._final_q)
+        # Report plugins loaded by this worker to the main process
+        set_plugin_load_notifier(self._notify_plugin_loaded)
         self._detach()
 
         # No need to create the stacktrace directory since TQM does that for us.
