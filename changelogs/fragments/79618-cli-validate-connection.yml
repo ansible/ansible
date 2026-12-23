@@ -1,0 +1,6 @@
+bugfixes:
+  - ansible, ansible-playbook, ansible-console, ansible-pull - fail
+    early on a mistyped ``-check``, which is parsed as ``--connection
+    heck`` and was silently ignored when inventory or play keywords set
+    the connection, so the run made changes outside of check mode
+    (https://github.com/ansible/ansible/issues/79618).
