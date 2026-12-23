@@ -15,6 +15,7 @@ import pkgutil
 import os
 import os.path
 import re
+import sys
 import textwrap
 import typing as t
 
@@ -28,7 +29,7 @@ from ansible import constants as C
 from ansible import context
 from ansible.cli.arguments import option_helpers as opt_help
 from ansible.collections.list import list_collection_dirs
-from ansible.errors import AnsibleError, AnsibleOptionsError, AnsibleParserError, AnsiblePluginNotFound
+from ansible.errors import AnsibleError, AnsibleOptionsError, AnsibleParserError, AnsiblePluginNotFound, ExitCode
 from ansible.module_utils.common.text.converters import to_native, to_text
 from ansible.module_utils.common.collections import is_sequence
 from ansible.module_utils.common.yaml import yaml_dump
@@ -939,7 +940,42 @@ class DocCLI(CLI, RoleMixin):
 
         return loader
 
+    @staticmethod
+    def _flush_output():
+        for stream in (sys.stdout, sys.stderr):
+            if stream and not stream.closed:
+                stream.flush()
+
+    @staticmethod
+    def _discard_output():
+        # avoid another broken pipe error on remaining buffered data at interpreter shutdown
+        with open(os.devnull, 'w') as devnull:
+            for stream in (sys.stdout, sys.stderr):
+                if stream and not stream.closed:
+                    os.dup2(devnull.fileno(), stream.fileno())
+
+    @classmethod
+    def cli_executor(cls, args=None):
+        try:
+            try:
+                super().cli_executor(args)
+            finally:
+                cls._flush_output()  # handle early exits (--help, --version, errors)
+        except BrokenPipeError:
+            cls._discard_output()
+            sys.exit(ExitCode.GENERIC_ERROR)
+
     def run(self):
+        try:
+            exit_code = self._run()
+            self._flush_output()
+        except BrokenPipeError:
+            self._discard_output()
+            exit_code = ExitCode.GENERIC_ERROR
+
+        return exit_code
+
+    def _run(self):
 
         super(DocCLI, self).run()
 
