@@ -1,0 +1,15 @@
+
+PLAY [recap] *******************************************************************
+
+TASK [one result per host for the recap] ***************************************
+ok: [short]
+ok: [ext-korcsmaros-slk]
+ok: [eic-guacamole-desktop-test-target]
+ok: [零一二三四五六七八九]
+
+PLAY RECAP *********************************************************************
+eic-guacamole-desktop-test-target        : ok=1    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+ext-korcsmaros-slk                       : ok=1    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+short                                    : ok=1    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+零一二三四五六七八九                     : ok=1    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+

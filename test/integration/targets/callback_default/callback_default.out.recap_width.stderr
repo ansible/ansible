@@ -1,0 +1,2 @@
++ ansible-playbook -i inventory test_recap_width.yml -i inventory_recap --forks 1
+++ set +x

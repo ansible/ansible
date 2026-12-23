@@ -65,6 +65,34 @@ class ModuleDocFragment(object):
         ini:
           - key: show_custom_stats
             section: defaults
+      recap_host_min_width:
+        name: Minimum width of the host column in the play recap
+        description:
+          - Minimum width, in terminal columns, of the host name column in the C(PLAY RECAP).
+          - The column grows to fit the longest host name in the recap, so host names are never cut.
+            Set a larger value to keep the counters at a fixed position across runs.
+        type: int
+        default: 26
+        env:
+          - name: ANSIBLE_RECAP_HOST_MIN_WIDTH
+        ini:
+          - key: recap_host_min_width
+            section: defaults
+        version_added: '2.23'
+      recap_host_max_width:
+        name: Maximum width of the host column in the play recap
+        description:
+          - Maximum width, in terminal columns, of the host name column in the C(PLAY RECAP).
+          - Host names wider than this are shown in full and push the counters on their line to the right.
+          - If not set, the column has no maximum. If lower than O(recap_host_min_width), the minimum wins.
+          - Set to V(26) for the fixed-width host column used before this option was added.
+        type: int
+        env:
+          - name: ANSIBLE_RECAP_HOST_MAX_WIDTH
+        ini:
+          - key: recap_host_max_width
+            section: defaults
+        version_added: '2.23'
       show_per_host_start:
         name: Show per host task start
         description: 'This adds output that shows when a task starts to execute for each host.'

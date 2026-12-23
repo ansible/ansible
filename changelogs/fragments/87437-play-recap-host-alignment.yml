@@ -1,0 +1,10 @@
+bugfixes:
+  - default callback - PLAY RECAP host columns were misaligned for long and wide
+    hostnames. Fix now pads to the longest hostname display width, with a 26-column
+    minimum (https://github.com/ansible/ansible/pull/87437).
+minor_changes:
+  - default callback - add the ``recap_host_min_width`` and ``recap_host_max_width`` options
+    to set the minimum and maximum width of the PLAY RECAP host column
+    (https://github.com/ansible/ansible/pull/87437).
+  - color utils - add ``bounded_stringc()``, which colors text and pads it to a display
+    width without counting the color codes, and ``text_width()``.
