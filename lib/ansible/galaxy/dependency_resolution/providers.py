@@ -268,8 +268,18 @@ class CollectionDependencyProvider(AbstractProvider):
                     except ValueError as ex:
                         raise ValueError(version_err) from ex
 
+            artifact_signatures: frozenset[str] | None = None
+            if first_req.is_file or first_req.is_url:
+                # Only tarballs are verified on installation, other artifact types don't use signatures.
+                artifact_signatures = frozenset(
+                    get_signature_from_source(source)
+                    for requirement in requirements
+                    for source in requirement.signature_sources or []
+                    if self._include_signatures
+                )
+
             return [
-                Candidate(fqcn, version, _none_src_server, first_req.type, None)
+                Candidate(fqcn, version, _none_src_server, first_req.type, artifact_signatures)
                 for version, _none_src_server in coll_versions
             ]
 

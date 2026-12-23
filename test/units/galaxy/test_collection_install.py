@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
+import pathlib
 import pytest
 import re
 import shutil
@@ -969,6 +971,55 @@ def test_install_collection_with_no_dependency(collection_artifact, monkeypatch)
     assert actual_manifest['collection_info']['namespace'] == 'ansible_namespace'
     assert actual_manifest['collection_info']['name'] == 'collection'
     assert actual_manifest['collection_info']['version'] == '0.1.0'
+
+
+@pytest.mark.parametrize(
+    "disable_gpg_verify,signatures,required_successful_count,expected_success",
+    [
+        (False, [], '1', True),
+        (False, [], '+1', False),
+        (False, ["good_signature"], '+1', True),
+        (False, ["bad_signature"], '1', False),
+        (True, ["bad_signature"], '1', True),
+    ]
+)
+def test_install_collections_from_tar_with_keyring(
+    disable_gpg_verify: bool,
+    signatures: list[str],
+    required_successful_count: str,
+    expected_success: bool,
+    collection_artifact: tuple[bytes, bytes],
+    tmp_path: pathlib.Path,
+) -> None:
+    """User-supplied signatures must be verified when a tarball is installed with a keyring configured."""
+    signature_sources = []
+    for signature in signatures:
+        signature_path = tmp_path / f'{signature}.asc'
+        signature_path.write_text(signature)
+        signature_sources.append(signature_path.as_uri())
+
+    def run_gpg_verify(manifest_file: str, signature: str, keyring: str, display: Display) -> tuple[str, int]:
+        return ('', 0) if signature == "good_signature" else ('[GNUPG:] BADSIG 0123456789ABCDEF user', 1)
+
+    work_path = tmp_path / 'work'
+    work_path.mkdir()
+    output_path = tmp_path / 'output'
+
+    concrete_artifact_cm = collection.concrete_artifact_manager.ConcreteArtifactsManager(
+        to_bytes(work_path), validate_certs=False, keyring='pubring.kbx', required_signature_count=required_successful_count, ignore_signature_errors=[],
+    )
+    requirements = [
+        Requirement('ansible_namespace.collection', '0.1.0', to_text(collection_artifact[1]), 'file', frozenset(signature_sources) or None),
+    ]
+
+    error = 'Not installing ansible_namespace.collection because GnuPG signature verification failed.'
+    expectation = contextlib.nullcontext() if expected_success else pytest.raises(AnsibleError, match=error)
+
+    with patch.object(collection, 'run_gpg_verify', run_gpg_verify), expectation:
+        collection.install_collections(
+            requirements, str(output_path), [], False, False, False, False, False, False, concrete_artifact_cm, disable_gpg_verify, False, set())
+
+    assert (output_path / 'ansible_namespace' / 'collection' / 'README.md').exists() == expected_success
 
 
 @pytest.mark.parametrize(
