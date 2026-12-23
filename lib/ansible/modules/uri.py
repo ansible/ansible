@@ -201,6 +201,20 @@ options:
     type: list
     elements: str
     version_added: '2.12'
+  redirect_default_ports:
+    description:
+      - Port assumed for a URL that states none, per URL scheme, when deciding whether a redirect stays
+        within the origin of the original request. Credential headers (C(Authorization), C(Proxy-Authorization),
+        C(Cookie)) are not sent on a redirect that leaves that origin.
+      - Merged over the defaults of V(80) for C(http) and V(443) for C(https). A scheme that is not listed keeps
+        its default, and an entry for C(http) or C(https) B(replaces) the built-in port rather than adding to it.
+      - For example, setting C(https) to V(8443) makes C(https://host/) the same origin as C(https://host:8443/),
+        and a different origin from C(https://host:443/), so credentials are no longer sent on a redirect
+        between C(https://host/) and C(https://host:443/).
+      - Only needed when the server behind O(url) redirects to itself through a URL that states a non-standard
+        port implicitly.
+    type: dict
+    version_added: '2.23'
   use_gssapi:
     description:
       - Use GSSAPI to perform the authentication, typically this is for Kerberos or Kerberos through Negotiate
