@@ -24,8 +24,10 @@ EXAMPLES: |
   eightlogfive: "{{ 8 | log(5) }}"
 
   # 0.9030899869919435
-  eightlog10: "{{ 8 | log() }}"
+  eightlog10: "{{ 8 | log(10) }}"
 
+  # 2.0794415416798357
+  eight_log_base_e: "{{ 8 | log }}"
 
 RETURN:
   _value:

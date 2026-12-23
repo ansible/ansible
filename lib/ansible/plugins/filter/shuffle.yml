@@ -7,7 +7,7 @@ DOCUMENTATION:
   positional: _input
   options:
     _input:
-      description: A number or list to randomize.
+      description: A list to randomize.
       type: list
       elements: any
       required: true
@@ -22,6 +22,6 @@ EXAMPLES: |
 
 RETURN:
   _value:
-    description: Random number or list element.
+    description: The input list with its elements in a random order.
     type: list
     elements: any

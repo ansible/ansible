@@ -3,7 +3,9 @@ DOCUMENTATION:
   version_added: "2.13"
   short_description: Rekey a list of dicts into a dict using a member
   positional: _input, '_key', duplicates
-  description: Iterate over several iterables in parallel, producing tuples with an item from each one.
+  description:
+    - Takes a list of dictionaries, or a dictionary of dictionaries, and builds a new dictionary in which
+      each item is keyed by the value that item holds for the O(_key) member.
   options:
     _input:
       description: Original dictionary.
