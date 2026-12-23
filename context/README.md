@@ -23,4 +23,5 @@ This is **not** the place for:
 - [running-tests](running-tests.md) - Running tests with ansible-test.
 - [writing-tests](writing-tests.md) - Test expectations for pull requests.
 - [deprecation](deprecation.md) - Backward compatibility and deprecation.
+- [security](security.md) - Trust boundaries, secret handling and vulnerability surfaces.
 - [ci](ci.md) - Continuous integration.
