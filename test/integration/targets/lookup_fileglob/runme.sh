@@ -16,3 +16,5 @@ done
 
 # test for issue 72873 fix
 ansible-playbook issue72873/test.yml "$@"
+
+ansible-playbook template_loop/play.yml "$@"
