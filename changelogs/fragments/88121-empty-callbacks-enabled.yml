@@ -1,0 +1,2 @@
+bugfixes:
+  - callbacks - ignore empty ``callbacks_enabled`` entries so ad hoc commands and playbooks no longer crash (https://github.com/ansible/ansible/issues/88121).
