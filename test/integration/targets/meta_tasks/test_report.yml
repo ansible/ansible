@@ -1,0 +1,27 @@
+- name: Testing how meta tasks are started and reported
+  hosts:
+    - testhost
+    - testhost2
+  gather_facts: no
+  strategy: "{{ test_strategy }}"
+  tasks:
+    - name: notify the meta handler
+      debug:
+      changed_when: true
+      notify: reset the connection
+
+    - name: flush handlers on all hosts
+      meta: flush_handlers
+
+    - name: do nothing on all hosts
+      meta: noop
+
+    - name: clear facts of all hosts
+      meta: clear_facts
+
+    - name: end one host
+      meta: end_host
+      when: "host_var_role_name == 'role2'"  # end play for testhost2, see inventory
+  handlers:
+    - name: reset the connection
+      meta: reset_connection

@@ -242,6 +242,9 @@ class StrategyBase:
     # the throttling internally (as `free` does)
     ALLOW_BASE_THROTTLING = True
 
+    # meta actions that run for each host, the others apply to all hosts at once
+    _META_PER_HOST = ('noop', 'reset_connection', 'end_host', 'role_complete', 'flush_handlers', 'end_role')
+
     def __init__(self, tqm: TaskQueueManager) -> None:
         self._tqm = tqm
         self._inventory = tqm.get_inventory()
@@ -856,12 +859,22 @@ class StrategyBase:
     def _cond_not_supported_warn(self, task_name):
         display.warning("%s task does not support when conditional" % task_name)
 
+    def _send_meta_task_start(self, task: Task) -> None:
+        if isinstance(task, Handler):
+            self._tqm.send_callback('v2_playbook_on_handler_task_start', task)
+        else:
+            self._tqm.send_callback('v2_playbook_on_task_start', task, is_conditional=False)
+
     def _execute_meta(self, task: Task, play_context, iterator, target_host: Host):
         task._resolved_action = 'ansible.builtin.meta'  # _post_validate_args is never called for meta actions, so resolved_action hasn't been set
 
         # meta tasks store their args in the _raw_params field of args,
         # since they do not use k=v pairs, so get that
         meta_action = task._get_meta()
+
+        report_per_host = meta_action in self._META_PER_HOST and not task.implicit
+        if report_per_host:
+            self._tqm.send_callback('v2_runner_on_start', target_host, task)
 
         def _evaluate_conditional(conditional_host: Host) -> bool:
             if not task.when:
@@ -874,10 +887,6 @@ class StrategyBase:
         skipped = False
         msg = meta_action
         skip_reason = '%s conditional evaluated to False' % meta_action
-        if isinstance(task, Handler):
-            self._tqm.send_callback('v2_playbook_on_handler_task_start', task)
-        else:
-            self._tqm.send_callback('v2_playbook_on_task_start', task, is_conditional=False)
 
         # These don't support "when" conditionals
         if meta_action in ('noop', 'refresh_inventory', 'reset_connection') and task.when:
@@ -968,12 +977,12 @@ class StrategyBase:
         elif meta_action == 'end_role':
             if _evaluate_conditional(target_host):
                 while True:
-                    state, task = iterator.get_next_task_for_host(target_host, peek=True)
-                    if task._get_meta() == "role_complete":
+                    state, next_task = iterator.get_next_task_for_host(target_host, peek=True)
+                    if next_task._get_meta() == "role_complete":
                         break
                     iterator.set_state_for_host(target_host.name, state)
-                    display.debug("'%s' skipped because role has been ended via 'end_role'" % task)
-                msg = 'ending role %s for %s' % (task._role.get_name(), target_host.name)
+                    display.debug("'%s' skipped because role has been ended via 'end_role'" % next_task)
+                msg = 'ending role %s for %s' % (next_task._role.get_name(), target_host.name)
             else:
                 skipped = True
                 skip_reason += ', continuing role %s for %s' % (task._role.get_name(), target_host.name)
@@ -1038,6 +1047,8 @@ class StrategyBase:
 
         if skipped:
             self._tqm.send_callback('v2_runner_on_skipped', htr)
+        elif report_per_host:
+            self._tqm.send_callback('v2_runner_on_ok', htr)
 
         return [htr]
 

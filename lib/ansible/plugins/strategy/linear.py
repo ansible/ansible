@@ -164,10 +164,15 @@ class StrategyModule(StrategyBase):
 
                     if task_action in C._ACTION_META:
                         # for the linear strategy, we run meta tasks just once and for
-                        # all hosts currently being iterated over rather than one host
+                        # all hosts currently being iterated over rather than one host,
+                        # except for the actions in _META_PER_HOST
+                        if not callback_sent:
+                            self._send_meta_task_start(task)
+                            callback_sent = True
+
                         results.extend(self._execute_meta(task, play_context, iterator, host))
 
-                        pending_run_once = task._get_meta() not in ('noop', 'reset_connection', 'end_host', 'role_complete', 'flush_handlers', 'end_role')
+                        pending_run_once = task._get_meta() not in self._META_PER_HOST
                     else:
                         # handle step if needed, skip meta actions as they are used internally
                         if self._step and choose_step:
