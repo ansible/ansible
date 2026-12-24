@@ -81,9 +81,9 @@ for test_strategy in linear free; do
 
   [ "$(grep -c "\[started TASK: meta (.*) on testhost\]" <<< "$out" )" -eq 3 ]
   [ "$(grep -c "\[started TASK: meta (.*) on testhost2\]" <<< "$out" )" -eq 3 ]
-  [ "$(grep -c "^ok: \[testhost\]" <<< "$out" )" -eq 3 ]
-  [ "$(grep -c "^ok: \[testhost2\]" <<< "$out" )" -eq 4 ]
-  [ "$(grep -c "^skipping: \[testhost\]" <<< "$out" )" -eq 1 ]
+  [ "$(grep -c "ok: \[testhost\]" <<< "$out" )" -eq 3 ]
+  [ "$(grep -c "ok: \[testhost2\]" <<< "$out" )" -eq 4 ]
+  [ "$(grep -c "skipping: \[testhost\]" <<< "$out" )" -eq 1 ]
   grep -q "RUNNING HANDLER \[reset the connection\]" <<< "$out"
 done
 
@@ -111,5 +111,5 @@ for test_strategy in linear free; do
 
   grep -q "META: ending role end_role_sample for testhost2" <<< "$out"
   # the debug task of the role and end_role, nothing for the implicit tasks
-  [ "$(grep -c "^ok: \[testhost\]" <<< "$out" )" -eq 2 ]
+  [ "$(grep -c "ok: \[testhost\]" <<< "$out" )" -eq 2 ]
 done
