@@ -314,7 +314,8 @@ def present(module, dest, regexp, search_string, line, insertafter, insertbefore
 
         lines = []
     else:
-        with open(b_dest, 'r', encoding=encoding) as f:
+        # newline param set to preserve newline sequences read from file and to only split lines on '\n'
+        with open(b_dest, 'r', encoding=encoding, newline='\n') as f:
             lines = f.readlines()
 
     if module._diff:
@@ -519,7 +520,8 @@ def absent(module, dest, regexp, search_string, line, backup):
 
     encoding = module.params['encoding']
 
-    with open(b_dest, 'r', encoding=encoding) as f:
+    # newline param set to preserve newline sequences read from file and to only split lines on '\n'
+    with open(b_dest, 'r', encoding=encoding, newline='\n') as f:
         lines = f.readlines()
 
     if module._diff:
