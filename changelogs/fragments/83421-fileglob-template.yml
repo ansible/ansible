@@ -1,0 +1,2 @@
+bugfixes:
+  - fileglob - Search the templates directory when expanding loops for template tasks (https://github.com/ansible/ansible/issues/83421).

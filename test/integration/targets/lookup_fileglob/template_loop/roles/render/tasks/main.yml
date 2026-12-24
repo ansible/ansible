@@ -1,0 +1,25 @@
+- name: Find role templates with a bare glob
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "{{ playbook_dir }}/query.txt"
+  loop: "{{ query('ansible.builtin.fileglob', '*.j2', 'fallback.txt') }}"
+  check_mode: true
+  register: queried
+
+- name: Find role templates with a relative glob
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "{{ playbook_dir }}/legacy.txt"
+  with_fileglob: './*.j2'
+  check_mode: true
+  register: legacy
+
+- name: Check both loops found the template
+  ansible.builtin.assert:
+    that:
+      - queried.results | length == 2
+      - legacy.results | length == 1
+      - queried.results[0].item.endswith('/templates/example.j2')
+      - queried.results[1].item.endswith('/files/fallback.txt')
+      - legacy.results[0].item | basename == 'example.j2'
+      - query('ansible.builtin.fileglob', '*.j2') == []
