@@ -1,0 +1,50 @@
+# A bare \r does not end a line, so "beta\r=2" and "gamma\r=3" are single lines.
+# lineinfile adds "\n" to the line it writes, so the line itself ends with "\r" to stay CRLF.
+- name: Create a file with CRLF line endings and bare carriage returns
+  copy:
+    dest: "{{ remote_tmp_dir }}/line_endings.txt"
+    content: "alpha=1\r\nbeta\r=2\r\ngamma\r=3\r\ndelta=4\r\n"
+
+- name: Replace a line
+  lineinfile:
+    path: "{{ remote_tmp_dir }}/line_endings.txt"
+    regexp: ^beta
+    line: "beta=20\r"
+  register: replaced
+
+- name: Replace the same line again
+  lineinfile:
+    path: "{{ remote_tmp_dir }}/line_endings.txt"
+    regexp: ^beta
+    line: "beta=20\r"
+  register: replaced_again
+
+- name: Read the file after replacing a line
+  slurp:
+    src: "{{ remote_tmp_dir }}/line_endings.txt"
+  register: after_replace
+
+- name: Remove a line
+  lineinfile:
+    path: "{{ remote_tmp_dir }}/line_endings.txt"
+    regexp: ^gamma
+    state: absent
+  register: removed
+
+- name: Read the file after removing a line
+  slurp:
+    src: "{{ remote_tmp_dir }}/line_endings.txt"
+  register: after_remove
+
+- name: Assert that only the requested lines were changed
+  assert:
+    that:
+      - replaced is changed
+      - replaced_again is not changed
+      - after_replace.content | b64decode == expected_after_replace
+      - removed is changed
+      - removed.found == 1
+      - after_remove.content | b64decode == expected_after_remove
+  vars:
+    expected_after_replace: "alpha=1\r\nbeta=20\r\ngamma\r=3\r\ndelta=4\r\n"
+    expected_after_remove: "alpha=1\r\nbeta=20\r\ndelta=4\r\n"
