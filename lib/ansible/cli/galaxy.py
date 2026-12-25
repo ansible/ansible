@@ -819,6 +819,16 @@ class GalaxyCLI(CLI):
                 raise AnsibleError("Expecting only 'roles' and/or 'collections' as base keys in the requirements "
                                    "file. Found: %s" % (to_native(", ".join(extra_keys))))
 
+            # Check all entries first, because parsing one can already download its collection.
+            supported_keys = {'name', 'signatures', 'source', 'type', 'version'}
+            for position, collection_req in enumerate(file_requirements.get('collections') or [], start=1):
+                if isinstance(collection_req, dict) and (unsupported_keys := collection_req.keys() - supported_keys):
+                    raise AnsibleError(
+                        f"Entry {position} under 'collections' in the requirements file has unsupported keys: "
+                        f"{', '.join(sorted(map(str, unsupported_keys)))}.",
+                        help_text=f"Supported keys: {', '.join(sorted(supported_keys))}.",
+                    )
+
             for role_req in file_requirements.get('roles') or []:
                 requirements['roles'] += parse_role_req(role_req)
 

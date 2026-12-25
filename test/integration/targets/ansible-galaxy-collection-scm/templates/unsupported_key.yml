@@ -1,0 +1,4 @@
+collections:
+  # should not work: the supported key is version
+  - name: git+file://{{ scm_path }}/amazon.aws/.git
+    tag: 1.0.0

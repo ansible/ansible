@@ -14,6 +14,7 @@
     - name_without_type.yml
     - git_prefix_name.yml
     - name_and_type.yml
+    - unsupported_key.yml
 
 - name: test source is not a git repo
   command: 'ansible-galaxy collection install -r source_only.yml'
@@ -76,6 +77,20 @@
     that:
       - result.failed
       - '"name must be in the format <namespace>.<collection>" in result.stderr'
+
+- name: test that an unsupported key is not ignored
+  command: 'ansible-galaxy collection install -r unsupported_key.yml --no-deps'
+  register: result
+  ignore_errors: true
+  args:
+    chdir: '{{ galaxy_dir }}/requirements'
+
+- assert:
+    that:
+      - result.failed
+      - >-
+        "Entry 1 under 'collections' in the requirements file has unsupported keys: tag." in result.stderr
+      - '"Supported keys: name, signatures, source, type, version." in result.stderr'
 
 - name: Clone a git repository
   git:
