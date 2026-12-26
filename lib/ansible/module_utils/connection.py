@@ -41,6 +41,9 @@ from ansible.module_utils._internal import _no_six
 from ansible.module_utils.common.text.converters import to_bytes, to_text
 from ansible.module_utils.common.json import _get_legacy_encoder
 
+# JSON-RPC 2.0 server error code (-32099 .. -32000) for AnsibleConnectionFailure
+CONNECTION_FAILURE_CODE = -32001
+
 
 def write_to_stream(stream, obj):
     """Write a length+newline-prefixed pickled object to a stream."""
