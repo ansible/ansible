@@ -1,0 +1,2 @@
+bugfixes:
+  - jsonrpc - return dedicated JSON-RPC server error code ``CONNECTION_FAILURE_CODE`` (``-32001``) when a registered RPC method raises ``AnsibleConnectionFailure``, allowing callers to distinguish connection failures from ordinary internal errors (https://github.com/ansible/ansible/issues/88123).
