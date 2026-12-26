@@ -706,9 +706,9 @@
 - assert:
     that:
     - owner_no_exist.warnings[0] is search('failed to look up user')
-    - owner_uid_no_exist.warnings[0] is search('failed to look up user with uid')
+    - owner_uid_no_exist.warnings is not defined
     - group_no_exist.warnings[0] is search('failed to look up group')
-    - group_gid_no_exist.warnings[0] is search('failed to look up group with gid')
+    - group_gid_no_exist.warnings is not defined
     - owner_exists.warnings is not defined
     - owner_uid_exists.warnings is not defined
     - group_exists.warnings is not defined

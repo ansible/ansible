@@ -254,8 +254,8 @@ import stat
 import shutil
 import time
 
-from pwd import getpwnam, getpwuid
-from grp import getgrnam, getgrgid
+from pwd import getpwnam
+from grp import getgrnam
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.common.text.converters import to_bytes, to_native
@@ -950,11 +950,7 @@ def ensure_hardlink(path, src, follow, force, timestamps):
 
 def check_owner_exists(module, owner):
     try:
-        uid = int(owner)
-        try:
-            getpwuid(uid).pw_name
-        except KeyError:
-            module.warn('failed to look up user with uid %s. Create user up to this point in real play' % uid)
+        int(owner)
     except ValueError:
         try:
             getpwnam(owner).pw_uid
@@ -964,11 +960,7 @@ def check_owner_exists(module, owner):
 
 def check_group_exists(module, group):
     try:
-        gid = int(group)
-        try:
-            getgrgid(gid).gr_name
-        except KeyError:
-            module.warn('failed to look up group with gid %s. Create group up to this point in real play' % gid)
+        int(group)
     except ValueError:
         try:
             getgrnam(group).gr_gid
