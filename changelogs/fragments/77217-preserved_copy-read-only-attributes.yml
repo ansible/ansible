@@ -1,0 +1,2 @@
+bugfixes:
+  - AnsibleModule - ``preserved_copy`` no longer fails with ``chattr failed`` when the file system of the destination does not support an attribute of the source, such as the extents attribute of ext4 on tmpfs or XFS. Attributes which ``chattr`` cannot change are no longer copied, and there is a warning if any other attribute cannot be copied. (https://github.com/ansible/ansible/issues/77217).

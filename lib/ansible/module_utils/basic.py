@@ -129,6 +129,7 @@ from ansible.module_utils.common.file import (
     format_attributes,
     get_flags_from_attributes,
     FILE_ATTRIBUTES,
+    _READ_ONLY_FILE_ATTRIBUTES,
     S_IXANY,
     S_IRWU_RWG_RWO,
 )
@@ -1697,10 +1698,30 @@ class AnsibleModule(object):
             if e.errno != errno.EPERM:
                 raise
 
-        # Set the attributes
-        current_attribs = self.get_file_attributes(src, include_version=False)
-        current_attribs = current_attribs.get('attr_flags', '')
-        self.set_attributes_if_different(dest, current_attribs, True)
+        self._copy_file_attributes(src, dest)
+
+    def _copy_file_attributes(self, src: str | bytes, dest: str | bytes) -> None:
+        """
+        Copy the attributes of src which chattr can set to dest.
+        The file system of dest may not support all of them, and some can only be set by root.
+        Warn in that case instead of failing, the file itself has been copied.
+        """
+        src_flags = self.get_file_attributes(src, include_version=False).get('attr_flags', '')
+
+        if not src_flags or self.check_mode:
+            return
+
+        dest_flags = self.get_file_attributes(dest, include_version=False).get('attr_flags', '')
+
+        to_add = ''.join(flag for flag in src_flags if flag not in dest_flags and flag not in _READ_ONLY_FILE_ATTRIBUTES)
+        to_remove = ''.join(flag for flag in dest_flags if flag not in src_flags and flag not in _READ_ONLY_FILE_ATTRIBUTES)
+        changes = [f'{operator}{flags}' for operator, flags in (('-', to_remove), ('+', to_add)) if flags]
+
+        if changes and (chattr := self.get_bin_path('chattr')):
+            rc, out, err = self.run_command([chattr, *changes, dest])
+
+            if rc != 0 or err:
+                self.warn(f"Unable to copy the file attributes of {src!r} to {dest!r} with 'chattr {' '.join(changes)}': {(err or out).strip()}")
 
     def atomic_move(self, src, dest, unsafe_writes=False, keep_dest_attrs=True):
         """atomically move src to dest, copying attributes from dest, returns true on success
