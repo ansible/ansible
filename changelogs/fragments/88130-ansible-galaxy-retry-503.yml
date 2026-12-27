@@ -1,0 +1,2 @@
+bugfixes:
+- ansible-galaxy - retry requests that fail with HTTP 503, as is already done for 502 (https://github.com/ansible/ansible/issues/88130).

@@ -38,6 +38,7 @@ RETRY_HTTP_ERROR_CODES = {  # TODO: Allow user-configuration
     HTTPStatus.TOO_MANY_REQUESTS,
     520,  # Galaxy rate limit error code (Cloudflare unknown error)
     HTTPStatus.BAD_GATEWAY,  # Common error from galaxy that may represent any number of transient backend issues
+    HTTPStatus.SERVICE_UNAVAILABLE,
 }
 
 

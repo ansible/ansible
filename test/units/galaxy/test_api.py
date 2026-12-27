@@ -1024,6 +1024,22 @@ def test_get_role_versions_pagination(monkeypatch, responses):
         assert mock_open.mock_calls[1][1][0] == 'https://galaxy.com/api/v1/roles/432/versions/?page=2&page_size=50'
 
 
+@pytest.mark.parametrize('code', [429, 502, 503, 520])
+def test_call_galaxy_retries_transient_http_errors(code, monkeypatch):
+    api = get_test_galaxy_api('https://galaxy.server.com/api/', 'v3')
+    url = 'https://galaxy.server.com/api/v3/'
+
+    mock_open = MagicMock(side_effect=[
+        urllib.error.HTTPError(url, code, 'msg', {}, BytesIO()),
+        StringIO('{"ok": true}'),
+    ])
+    monkeypatch.setattr(galaxy_api, 'open_url', mock_open)
+    monkeypatch.setattr(time, 'sleep', MagicMock())
+
+    assert api._call_galaxy(url) == {'ok': True}
+    assert mock_open.call_count == 2
+
+
 def test_missing_cache_dir(cache_dir):
     os.rmdir(cache_dir)
     GalaxyAPI(None, "test", 'https://galaxy.ansible.com/', no_cache=False)
