@@ -159,7 +159,7 @@ class Connection(ConnectionBase):
         stdin = subprocess.PIPE
         popen_kwargs: dict[str, t.Any] = {}
         new_session = False
-        if sudoable and self.become and self.become.expect_prompt() and not self.get_option('pipelining'):
+        if sudoable and self.become and self.become.expect_prompt() and (self.become.require_tty or not self.get_option('pipelining')):
             # Create a pty if sudoable for privilege escalation that needs it.
             # Falls back to using a standard pipe if this fails, which may
             # cause the command to fail in certain situations where we are escalating
@@ -211,6 +211,13 @@ class Connection(ConnectionBase):
 
         display.debug("done with local.exec_command()")
         return p.returncode, stdout, stderr
+
+    def is_pipelining_enabled(self, wrap_async: bool = False) -> bool:
+        # a password prompt on the terminal and a module on stdin do not mix, so do not pipeline for such plugins
+        if self.become and getattr(self.become, 'require_tty', False):
+            return False
+
+        return super().is_pipelining_enabled(wrap_async)
 
     def _communicate_tty(self, p: subprocess.Popen, pty_primary: int) -> tuple[bytes, bytes]:
         """

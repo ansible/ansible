@@ -91,6 +91,19 @@ def test_become_without_require_tty_stays_in_the_process_group():
     assert int(stdout) == os.getpgrp()
 
 
+@pytest.mark.parametrize('require_tty', [True, False])
+def test_pipelining_is_off_when_become_requires_a_tty(require_tty):
+    class Become(TtyPromptBecome):
+        pipelining = True
+
+    connection = connection_loader.get('local', PlayContext(), StringIO())
+    connection.set_options(direct=dict(pipelining=True))
+    connection.become = Become()
+    connection.become.require_tty = require_tty
+
+    assert connection.is_pipelining_enabled() is not require_tty
+
+
 class TestLocalConnectionClass(unittest.TestCase):
 
     def test_local_connection_module(self):
@@ -116,4 +129,3 @@ def test_become_background_process_outlives_the_command():
 
     os.kill(pid, signal.SIGKILL)  # raises if the process did not survive
     assert rc == 0
-
