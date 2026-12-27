@@ -1,0 +1,2 @@
+bugfixes:
+  - "ansible-galaxy - retry HTTP 503 responses from Galaxy servers, like HTTP 502, instead of failing on the first temporary outage (https://github.com/ansible/ansible/issues/88130)."
