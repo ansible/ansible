@@ -1,0 +1,2 @@
+bugfixes:
+  - collection_loader - preserve target module ``__spec__`` on redirected collection imports instead of overwriting it in ``create_module``, fix ``_AnsibleTraversableResources`` to use ``ModuleSpec.parent``/``__spec__.parent`` and ``_get_name``, and stop setting deprecated ``__package__`` and ``__loader__`` attributes directly in ``load_module`` on Python 3.14+ (https://github.com/ansible/ansible/issues/84505).
