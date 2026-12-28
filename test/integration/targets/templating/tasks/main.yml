@@ -8,6 +8,8 @@
 
 - include_tasks: plugin_errors.yml
 
+- include_tasks: now.yml
+
 - command: echo {% raw %}{{ foo }}{% endraw %}
   register: result
 

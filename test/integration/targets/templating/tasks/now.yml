@@ -1,0 +1,27 @@
+- name: Verify now() populates timezone directives in UTC
+  assert:
+    that:
+      - now(utc=True, fmt='%z') == '+0000'
+      - now(utc=True, fmt='%:z') == '+00:00'
+      - now(utc=True, fmt='%Z') == 'UTC'
+      - now(utc=True, fmt='%Y-%m-%dT%H:%M:%S%:z').endswith('+00:00')
+
+- name: Verify now() populates timezone directives in the local timezone
+  assert:
+    that:
+      - now(fmt='%z') is match('[+-][0-9]{4}')
+      - now(fmt='%:z') is match('[+-][0-9]{2}:[0-9]{2}')
+      - now(fmt='%Z') | length > 0
+
+- name: Verify now() still formats non-timezone directives
+  assert:
+    that:
+      - now(fmt='%Y-%m-%d') is match('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+      - now(utc=True, fmt='%H:%M:%S') is match('[0-9]{2}:[0-9]{2}:[0-9]{2}')
+
+- name: Verify now() returns a naive datetime so arithmetic between both forms still works
+  assert:
+    that:
+      - now().tzinfo is none
+      - now(utc=True).tzinfo is none
+      - ((now(utc=True) - now()).total_seconds() | abs) < 86400
