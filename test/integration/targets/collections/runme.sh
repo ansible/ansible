@@ -15,9 +15,10 @@ ansible localhost -m testns.testcoll.testmodule
 ANSIBLE_COLLECTIONS_PATH=$PWD/collection_root_sys/ansible_collections ansible localhost -m testns.testcoll.testmodule
 
 # Report the version of the incompatible collection when its manifest is available.
-(
+check_collection_version() {
+  local -x ANSIBLE_COLLECTIONS_PATH
   ANSIBLE_COLLECTIONS_PATH=$(mktemp -d "$OUTPUT_DIR/collections.XXXXXXXX")
-  collection="$ANSIBLE_COLLECTIONS_PATH/ansible_collections/testns/old"
+  local collection="$ANSIBLE_COLLECTIONS_PATH/ansible_collections/testns/old"
   mkdir -p "$collection/meta" "$collection/plugins/modules"
   cp collection_root_user/ansible_collections/testns/testcoll/plugins/modules/testmodule.py "$collection/plugins/modules/"
   echo "requires_ansible: '<1.0'" > "$collection/meta/runtime.yml"
@@ -46,7 +47,8 @@ ANSIBLE_COLLECTIONS_PATH=$PWD/collection_root_sys/ansible_collections ansible lo
     echo "Unexpected collection warning in ignore mode"
     exit 1
   fi
-)
+}
+check_collection_version
 
 echo "--- validating callbacks"
 # validate FQ callbacks in ansible-playbook
