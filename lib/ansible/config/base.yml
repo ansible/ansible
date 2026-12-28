@@ -1042,7 +1042,7 @@ DEFAULT_POLL_INTERVAL:
   env: [{name: ANSIBLE_POLL_INTERVAL}]
   ini:
   - {key: poll_interval, section: defaults}
-  type: integer
+  type: float
 DEFAULT_PRIVATE_KEY_FILE:
   name: Private key file
   default: ~

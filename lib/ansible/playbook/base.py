@@ -464,7 +464,7 @@ class FieldAttributeBase:
                     if (decimal_value := decimal.Decimal(value)) != (int_value := int(decimal_value)):
                         raise decimal.DecimalException(f'Floating-point value {value!r} would be truncated.')
                     value = int_value
-                except decimal.DecimalException as e:
+                except (decimal.DecimalException, OverflowError) as e:
                     raise ValueError from e
         elif attribute.isa == 'float':
             value = float(value)
