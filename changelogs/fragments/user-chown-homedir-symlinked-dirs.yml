@@ -1,0 +1,2 @@
+bugfixes:
+  - user - avoid changing ownership of the targets of symlinked directories in the provided home dir skeleton, completing the fix for symlinked files (https://github.com/ansible/ansible/issues/83955).

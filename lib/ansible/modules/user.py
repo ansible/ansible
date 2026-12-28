@@ -1426,10 +1426,8 @@ class User(object):
         try:
             os.chown(path, uid, gid)
             for root, dirs, files in os.walk(path):
-                for d in dirs:
-                    os.chown(os.path.join(root, d), uid, gid)
-                for f in files:
-                    full_path = os.path.join(root, f)
+                for fsobj in dirs + files:
+                    full_path = os.path.join(root, fsobj)
                     if not os.path.islink(full_path):
                         os.chown(full_path, uid, gid)
         except OSError as e:
