@@ -1,0 +1,4 @@
+bugfixes:
+  - facts - ``ansible_default_ipv6`` on BSD, macOS and other ``ifconfig`` based targets no longer
+    reports the link-local address of the default interface when that interface also has a routable
+    address (https://github.com/ansible/ansible/issues/16977).
