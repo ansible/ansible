@@ -33,6 +33,9 @@ notes:
     C(ansible_facts.services.zuul-gateway). It is instead recommended to
     using the string value of the service name as the key in order to obtain
     the fact data value like C(ansible_facts.services['zuul-gateway'])
+  - When C(INJECT_FACTS_AS_VARS) is enabled, RV(ansible_facts.services) is injected
+    into the top-level variable namespace as C(services), not C(ansible_services),
+    because this module returns unprefixed fact keys.
   - AIX SRC was added in version 2.11.
 author:
   - Adam Miller (@maxamillion)
