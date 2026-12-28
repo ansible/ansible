@@ -1,0 +1,4 @@
+bugfixes:
+  - deb822_repository - handle ``state=absent`` before requiring the ``python-debian``
+    library. Removing a repository only deletes files, so it no longer fails, respawns
+    the interpreter or installs ``python3-debian`` when that library is missing.

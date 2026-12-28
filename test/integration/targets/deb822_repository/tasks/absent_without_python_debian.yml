@@ -1,0 +1,109 @@
+---
+# These tasks must run while python3-debian is NOT installed, since they verify
+# that state=absent neither requires the library nor tries to install it.
+- vars:
+    repo_name: ansible-test-absent-nodebian
+    sources_file: /etc/apt/sources.list.d/ansible-test-absent-nodebian.sources
+    asc_file: /etc/apt/keyrings/ansible-test-absent-nodebian.asc
+    gpg_file: /etc/apt/keyrings/ansible-test-absent-nodebian.gpg
+  block:
+    - name: Ensure keyrings dir exists
+      file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: '0755'
+
+    - name: Create the repository and keyring files out of band
+      copy:
+        content: "placeholder\n"
+        dest: "{{ item }}"
+        mode: '0644'
+      loop:
+        - "{{ sources_file }}"
+        - "{{ asc_file }}"
+        - "{{ gpg_file }}"
+
+    - name: Remove the repository without python3-debian - check mode
+      deb822_repository:
+        name: "{{ repo_name }}"
+        state: absent
+      register: absent_check_mode
+      check_mode: true
+
+    - name: Stat the files after check mode
+      stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ sources_file }}"
+        - "{{ asc_file }}"
+        - "{{ gpg_file }}"
+      register: absent_check_mode_stat
+
+    - name: Assert check mode reported changed without removing anything
+      assert:
+        that:
+          - absent_check_mode is changed
+          - absent_check_mode.repo is none
+          - absent_check_mode.dest == sources_file
+          - absent_check_mode_stat.results | map(attribute='stat.exists') | min
+
+    - name: Remove the repository without python3-debian
+      deb822_repository:
+        name: "{{ repo_name }}"
+        state: absent
+      register: absent_result
+
+    - name: Stat the files after removal
+      stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ sources_file }}"
+        - "{{ asc_file }}"
+        - "{{ gpg_file }}"
+      register: absent_stat
+
+    - name: Assert the repository and keyring files were removed
+      assert:
+        that:
+          - absent_result is changed
+          - absent_result.repo is none
+          - absent_result.dest == sources_file
+          - not (absent_stat.results | map(attribute='stat.exists') | max)
+
+    - name: Remove the repository without python3-debian - idempotency
+      deb822_repository:
+        name: "{{ repo_name }}"
+        state: absent
+      register: absent_idem
+
+    - name: Assert removal is idempotent without python3-debian
+      assert:
+        that:
+          - absent_idem is not changed
+
+    - name: Remove the repository with install_python_debian enabled
+      deb822_repository:
+        name: "{{ repo_name }}"
+        state: absent
+        install_python_debian: true
+      register: absent_install_enabled
+
+    - name: Assert state=absent short-circuits install_python_debian
+      assert:
+        that:
+          - absent_install_enabled is not changed
+
+    - name: Assert python3-debian was not installed by state=absent
+      shell: dpkg -s python3-debian
+      register: absent_dpkg
+      failed_when: absent_dpkg.rc == 0
+      changed_when: false
+  always:
+    - name: Clean up files
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ sources_file }}"
+        - "{{ asc_file }}"
+        - "{{ gpg_file }}"

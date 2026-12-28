@@ -47,6 +47,9 @@
       assert:
         that: no_python3_debian_check is failed
 
+    # Test state=absent without python3-debian installed
+    - import_tasks: absent_without_python_debian.yml
+
     - name: find apt path
       command:
         cmd: which apt
