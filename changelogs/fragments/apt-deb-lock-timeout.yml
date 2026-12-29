@@ -1,0 +1,2 @@
+bugfixes:
+  - apt - ``lock_timeout`` is now also respected while ``dpkg`` installs the files given in ``deb``.
