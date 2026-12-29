@@ -1,0 +1,3 @@
+bugfixes:
+  - apt - upgrade dependencies of a ``deb`` file which are installed in a version that is too old, instead of failing with a ``dpkg`` dependency error.
+  - apt - installing a ``deb`` file no longer marks manually installed dependencies as automatically installed, and does not change the mark in check mode.

@@ -865,8 +865,8 @@ def install_recommended_packages(cache: apt.Cache, recommended_packages: str) ->
                 # no package found, continue with next recommended package
                 continue
 
-            if pkg.is_installed and version and op and apt_pkg.check_dep(pkg.installed.version, op, version):
-                # package is installed and the version is the same, continue with next recommended package
+            if pkg.is_installed and (not version or apt_pkg.check_dep(pkg.installed.version, op, version)):
+                # package is installed and satisfies the requirement, continue with next recommended package
                 break
 
             if not pkg.candidate:
@@ -938,7 +938,9 @@ def install_deb(
     retvals = {}
     if deps_to_install:
         install_dpkg_options = f"{expand_dpkg_options(dpkg_options)} -o DPkg::Lock::Timeout={lock_timeout}"
-        (success, retvals) = install(m=m, pkgspec=deps_to_install, cache=cache,
+        # Keep the flag of packages which are only upgraded, new ones are marked as auto installed
+        auto_deps = [name for name in deps_to_install if not cache[name].is_installed or cache[name].is_auto_installed]
+        (success, retvals) = install(m=m, pkgspec=deps_to_install, cache=cache, upgrade=True,
                                      install_recommends=install_recommends,
                                      fail_on_autoremove=fail_on_autoremove,
                                      allow_unauthenticated=allow_unauthenticated,
@@ -949,7 +951,8 @@ def install_deb(
             m.fail_json(**retvals)
         # Mark the dependencies as auto installed
         # https://github.com/ansible/ansible/issues/78123
-        mark_installed(m, deps_to_install, manual=False)
+        if not m.check_mode:
+            mark_installed(m, auto_deps, manual=False)
         changed = retvals.get('changed', False)
 
     if pkgs_to_install:

@@ -1,0 +1,65 @@
+- vars:
+    deb_dir: "{{ remote_tmp_dir }}/needs-foo"
+  block:
+    - name: Install an old version of foo
+      apt:
+        name: foo=1.0.0
+
+    - name: Create the package directory
+      file:
+        path: "{{ deb_dir }}/DEBIAN"
+        state: directory
+        mode: "0755"
+
+    - name: Describe a package which needs a newer foo
+      copy:
+        content: |
+          Package: needs-foo
+          Version: 1.0
+          Architecture: all
+          Maintainer: John Doe <john@doe.com>
+          Depends: foo (>= 1.0.1)
+          Description: Dummy package
+        dest: "{{ deb_dir }}/DEBIAN/control"
+
+    - name: Build the package
+      command: dpkg-deb --build {{ deb_dir }}
+
+    - name: Install the deb file (check mode)
+      apt:
+        deb: "{{ deb_dir }}.deb"
+      check_mode: true
+      register: outdated_dep_check
+
+    - name: Get the manually installed packages after check mode
+      command: apt-mark showmanual foo
+      register: manual_check
+
+    - name: Install the deb file
+      apt:
+        deb: "{{ deb_dir }}.deb"
+      register: outdated_dep
+
+    - name: Get the version of foo
+      command: dpkg-query -W -f ${Version} foo
+      register: foo_version
+
+    - name: Get the manually installed packages
+      command: apt-mark showmanual foo needs-foo
+      register: manual
+
+    - assert:
+        that:
+          - outdated_dep_check is changed
+          - manual_check.stdout_lines == ['foo']
+          - outdated_dep is changed
+          - foo_version.stdout == '1.0.1'
+          - manual.stdout_lines | sort == ['foo', 'needs-foo']
+
+  always:
+    - name: Remove the packages
+      apt:
+        name:
+          - needs-foo
+          - foo
+        state: absent
