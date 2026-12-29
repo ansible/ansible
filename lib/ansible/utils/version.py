@@ -218,6 +218,8 @@ class SemanticVersion(Version):
     def _cmp(self, other):
         if isinstance(other, str):
             other = SemanticVersion(other)
+        elif not isinstance(other, SemanticVersion):
+            return NotImplemented
 
         if self.core != other.core:
             # if the core version doesn't match
@@ -251,19 +253,37 @@ class SemanticVersion(Version):
     # are quite different, this makes the Py2 and Py3 implementations
     # the same
     def __eq__(self, other):
-        return self._cmp(other) == 0
+        result = self._cmp(other)
+        if result is NotImplemented:
+            return result
+        return result == 0
 
     def __ne__(self, other):
-        return not self.__eq__(other)
+        result = self._cmp(other)
+        if result is NotImplemented:
+            return result
+        return result != 0
 
     def __lt__(self, other):
-        return self._cmp(other) < 0
+        result = self._cmp(other)
+        if result is NotImplemented:
+            return result
+        return result < 0
 
     def __le__(self, other):
-        return self._cmp(other) <= 0
+        result = self._cmp(other)
+        if result is NotImplemented:
+            return result
+        return result <= 0
 
     def __gt__(self, other):
-        return self._cmp(other) > 0
+        result = self._cmp(other)
+        if result is NotImplemented:
+            return result
+        return result > 0
 
     def __ge__(self, other):
-        return self._cmp(other) >= 0
+        result = self._cmp(other)
+        if result is NotImplemented:
+            return result
+        return result >= 0
