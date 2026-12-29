@@ -141,6 +141,7 @@ options:
       - For example V(fcrontab), on systems using C(fcron).
       - If not an absolute path, the normal mechanism for resolving binary paths will be used.
       - May cause unexpected issues if it is not a 'vixie cron' conformant variant.
+      - Not used when O(cron_file) is set.
     type: path
     default: crontab
     version_added: "2.23"
@@ -256,13 +257,7 @@ class CronTab:
         self.lines = []
         self.ansible = "#Ansible: "
         self.n_existing = ''
-        executable = module.params['executable']
-        if not os.path.isabs(executable):
-            # an absolute path is used as given, searching PATH for it would be meaningless
-            executable = module.get_bin_path(executable)
-        if not executable or not (os.path.isfile(executable) and is_executable(executable)):
-            module.fail_json(msg="Cannot find crontab executable '%s'." % module.params['executable'])
-        self.cron_cmd = executable
+        self.cron_cmd = None
 
         if cron_file:
 
@@ -274,6 +269,15 @@ class CronTab:
                 self.b_cron_file = os.path.join(b'/etc/cron.d', to_bytes(cron_file, errors='surrogate_or_strict'))
         else:
             self.cron_file = None
+
+            # the crontab executable is only used for user crontabs, cron files are read and written directly
+            executable = module.params['executable']
+            if not os.path.isabs(executable):
+                # an absolute path is used as given, searching PATH for it would be meaningless
+                executable = module.get_bin_path(executable)
+            if not executable or not (os.path.isfile(executable) and is_executable(executable)):
+                module.fail_json(msg="Cannot find crontab executable '%s'." % module.params['executable'])
+            self.cron_cmd = executable
 
         self.read()
 
