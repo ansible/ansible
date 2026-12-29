@@ -160,6 +160,7 @@
   become: True
   vars:
     flag: '{{tempdir.path}}/root_flag.conf'
+    flag_dir: '{{tempdir.path}}/root_flag_dir'
   block:
     - name: make tempdir for skel
       tempfile: state=directory
@@ -167,6 +168,9 @@
 
     - name: create flag file
       file: path={{flag}} owner=root state=touch
+
+    - name: create flag directory
+      file: path={{flag_dir}} owner=root state=directory
 
     - name: copy skell to target
       copy:
@@ -178,6 +182,12 @@
       file:
         src: '{{flag}}'
         dest: '{{tempdir.path}}/skel/should_not_change_own'
+        state: link
+
+    - name: create the bad symlink to a directory
+      file:
+        src: '{{flag_dir}}'
+        dest: '{{tempdir.path}}/skel/dir_should_not_change_own'
         state: link
 
     - name: "Create user home directory with skeleton"
@@ -197,6 +207,15 @@
       assert:
         that:
           - test_flag.stat.uid != create_user_with_skeleton_symlink.uid
+
+    - name: Check flag directory
+      stat: path={{flag_dir}}
+      register: test_flag_dir
+
+    - name: ensure we didn't change owner for flag directory
+      assert:
+        that:
+          - test_flag_dir.stat.uid != create_user_with_skeleton_symlink.uid
 
   always:
     - name: "Remove test user"
