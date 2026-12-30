@@ -1,0 +1,3 @@
+bugfixes:
+  - module_utils - filter_non_json_lines is now OSC terminal symbol aware and will now silently strip them from the output.
+  - async_wrapper module - is now OSC terminal symbol aware and will silently strip them from output.

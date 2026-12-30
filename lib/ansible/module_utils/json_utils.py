@@ -27,6 +27,11 @@
 from __future__ import annotations
 
 import json  # pylint: disable=unused-import
+import re
+
+# ECMA-48 OSC terminal escape sequences that the environment can emit around module output when it runs on a TTY
+# See systemd's OSC 3008 "Hierarchical Context Signalling", https://uapi-group.org/specifications/specs/osc_context/
+_OSC_LINE = re.compile(r'^\s*\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)\s*$')
 
 
 # NB: a copy of this function exists in ../../modules/core/async_wrapper.py. Ensure any
@@ -46,11 +51,11 @@ def _filter_non_json_lines(data, objects_only=False):
 
     for start, line in enumerate(lines):
         line = line.strip()
-        if line.startswith(u'{'):
-            endchar = u'}'
+        if line.startswith('{'):
+            endchar = '}'
             break
-        elif not objects_only and line.startswith(u'['):
-            endchar = u']'
+        elif not objects_only and line.startswith('['):
+            endchar = ']'
             break
     else:
         raise ValueError('No start of json char found')
@@ -66,12 +71,10 @@ def _filter_non_json_lines(data, objects_only=False):
 
     if reverse_end_offset > 0:
         # Trailing junk is uncommon and can point to things the user might
-        # want to change.  So print a warning if we find any
+        # want to change.  So print a warning if we find any (except for OSC)
         trailing_junk = lines[len(lines) - reverse_end_offset:]
-        for line in trailing_junk:
-            if line.strip():
-                warnings.append('Module invocation had junk after the JSON data: %s' % '\n'.join(trailing_junk))
-                break
+        if any(line.strip() and not _OSC_LINE.match(line) for line in trailing_junk):
+            warnings.append(f'Module invocation had junk after the JSON data: {"\n".join(trailing_junk)}')
 
     lines = lines[:(len(lines) - reverse_end_offset)]
 

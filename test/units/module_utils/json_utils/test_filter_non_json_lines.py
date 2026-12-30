@@ -19,6 +19,9 @@
 from __future__ import annotations
 
 import unittest
+
+import pytest
+
 from ansible.module_utils.json_utils import _filter_non_json_lines
 
 
@@ -84,3 +87,43 @@ class TestAnsibleModuleExitJson(unittest.TestCase):
                 _filter_non_json_lines,
                 data=i
             )
+
+
+# pam_systemd (systemd >= v257) writes these directly to the TTY around module output when
+# become over ssh allocates one, so they can show up as trailing junk in module results.
+# https://github.com/ansible/ansible/issues/86122
+OSC_3008_END = u'\x1b]3008;end=ff18d619742f49ffb162357d5b4f42e1\x1b\\'
+OSC_3008_START = (
+    u'\x1b]3008;start=bed86fab93af4328bbed0a1224af6d40;type=session;user=root;hostname=zeta;'
+    u'machineid=3deb5353d3ba43d08201c136a47ead7b;bootid=d4a3d0fdf2e24fdea6d971ce73f4fbf2;'
+    u'pid=1062862;comm=pam_systemd\x1b\\'
+)
+
+
+@pytest.mark.parametrize('osc_sequence', (OSC_3008_END, OSC_3008_START, u'\x1b]0;window title\x07'))
+def test_trailing_osc_sequences_produce_no_warning(osc_sequence):
+    data = u'{"key": "value"}\n' + osc_sequence
+
+    filtered, warnings = _filter_non_json_lines(data)
+
+    assert filtered == u'{"key": "value"}'
+    assert warnings == []
+
+
+def test_trailing_osc_sequence_among_blank_lines_produces_no_warning():
+    data = u'{"key": "value"}\n\n' + OSC_3008_END + u'\n\n'
+
+    filtered, warnings = _filter_non_json_lines(data)
+
+    assert filtered == u'{"key": "value"}'
+    assert warnings == []
+
+
+def test_trailing_osc_sequence_with_other_junk_still_warns():
+    trailing = OSC_3008_END + u'\nsome junk'
+    data = u'{"key": "value"}\n' + trailing
+
+    filtered, warnings = _filter_non_json_lines(data)
+
+    assert filtered == u'{"key": "value"}'
+    assert warnings == [u'Module invocation had junk after the JSON data: %s' % trailing]

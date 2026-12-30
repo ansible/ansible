@@ -184,6 +184,22 @@
     - async_result.failed is false
     - async_result.warnings[0] is search('trailing junk after module output')
 
+- name: test trailing osc after JSON
+  async_test:
+    fail_mode: trailing_osc
+  async: 5
+  poll: 1
+  register: async_result
+
+- name: validate response
+  assert:
+    that:
+    - async_result.ansible_job_id is match('j\d+\.\d+')
+    - async_result.finished
+    - async_result.changed
+    - async_result.failed is false
+    - async_result.warnings | default([]) | length == 0
+
 - name: test stderr handling
   async_test:
     fail_mode: stderr
