@@ -1,0 +1,2 @@
+bugfixes:
+  - blocks - a ``rescue`` or ``always`` without a ``block`` now reports the same clear error when nested inside another block as it does at the top level of a task list.
