@@ -1,0 +1,2 @@
+bugfixes:
+  - strftime filter - restore the local timezone offset and name when ``utc`` is false (https://github.com/ansible/ansible/issues/86260).

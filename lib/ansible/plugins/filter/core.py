@@ -183,10 +183,9 @@ def strftime(string_format: str, second: float | None = None, utc: bool = False)
         except Exception:
             raise AnsibleFilterError(f'Invalid value for epoch value ({second})')
 
-    if utc:
-        datetime_obj = datetime.datetime.fromtimestamp(second, tz=datetime.timezone.utc)
-    else:
-        datetime_obj = datetime.datetime.fromtimestamp(second)
+    datetime_obj = datetime.datetime.fromtimestamp(second, tz=datetime.timezone.utc)
+    if not utc:
+        datetime_obj = datetime_obj.astimezone()
     return datetime_obj.strftime(string_format)
 
 
