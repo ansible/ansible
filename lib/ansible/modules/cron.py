@@ -270,13 +270,12 @@ class CronTab:
         else:
             self.cron_file = None
 
-            # the crontab executable is only used for user crontabs, cron files are read and written directly
             executable = module.params['executable']
             if not os.path.isabs(executable):
                 # an absolute path is used as given, searching PATH for it would be meaningless
                 executable = module.get_bin_path(executable)
             if not executable or not (os.path.isfile(executable) and is_executable(executable)):
-                module.fail_json(msg="Cannot find crontab executable '%s'." % module.params['executable'])
+                module.fail_json(msg=f"Cannot find crontab executable '{executable}'.")
             self.cron_cmd = executable
 
         self.read()
