@@ -1,0 +1,2 @@
+bugfixes:
+  - apt module - do not auto-install ``python3-apt`` when ``state=absent`` and ``name`` targets ``python3-apt``.

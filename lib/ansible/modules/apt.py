@@ -221,9 +221,11 @@ notes:
    - When used with a C(loop:) each package will be processed individually, it is much more efficient to pass the list directly to the O(name) option.
    - When O(default_release) is used, an implicit priority of 990 is used. This is the same behavior as C(apt-get -t).
    - When an exact version is specified, an implicit priority of 1001 is used.
-   - If the interpreter can't import C(python3-apt) the module will check for it in system-owned interpreters as well.
-     If the dependency can't be found, depending on the value of O(auto_install_module_deps) the module will attempt to install it.
-     If the dependency is found or installed, the module will be respawned under the correct interpreter.
+   - If the interpreter cannot import C(python3-apt), the module checks system-owned interpreters for it as well.
+     If none are found, the module can install C(python3-apt) if needed (see O(auto_install_module_deps)), then
+     respawn under the correct interpreter. It will not auto-install C(python3-apt) when O(state=absent) and
+     O(name) targets C(python3-apt), including architecture-qualified (C(python3-apt:amd64)) and
+     version-qualified (C(python3-apt=2.4.0)) forms.
    - From ansible-core 2.21, if the apt lists directory is absent, the module will recreate it by running C(apt-get update).
 """
 
@@ -493,6 +495,33 @@ def package_split(pkgspec):
     if len(parts) > 1:
         return parts
     return parts[0], None, None
+
+
+def package_base_name(pkgspec):
+    """Return the bare package name for a single package spec.
+
+    Any version specifier (``=``/``>=``) and multiarch qualifier (``:arch``) is
+    stripped, so ``python3-apt:amd64=2.4.0`` yields ``python3-apt``.
+    """
+    name = package_split(pkgspec)[0].strip()
+    # ':' is not valid in a Debian package name, so anything from the first one
+    # onwards is an architecture qualifier
+    return name.split(':', 1)[0]
+
+
+def pkgspec_targets(pkgspec, pkgname):
+    """Return True if any spec in ``pkgspec`` refers to ``pkgname``.
+
+    Version specifiers and multiarch qualifiers are ignored and fnmatch
+    wildcards in the spec are honored, so ``python3-apt``, ``python3-apt:amd64``,
+    ``python3-apt=2.4.0`` and ``python3-ap*`` all target ``python3-apt``.
+    """
+    for spec in pkgspec or []:
+        if not isinstance(spec, str):
+            continue
+        if fnmatch.fnmatchcase(pkgname, package_base_name(spec)):
+            return True
+    return False
 
 
 def package_version_compare(version, other_version):
@@ -1348,6 +1377,13 @@ def main():
             # found the Python bindings; respawn this module under the interpreter where we found them
             respawn_module(interpreter)
             # this is the end of the line for this process, it will exit here once the respawned module has completed
+
+        if p['state'] == 'absent' and pkgspec_targets(p['package'], apt_pkg_name):
+            # Never install this module's own dependency just to satisfy a request to
+            # remove it
+            module.fail_json(
+                msg=f"Refusing to auto-install {apt_pkg_name} as it is slated to be removed."
+            )
 
         # don't make changes if we're in check_mode
         if module.check_mode:

@@ -1,0 +1,20 @@
+Section: misc
+Priority: optional
+Standards-Version: 2.3.3
+
+Package: python3-apt
+Version: 99.0.0
+Section: python
+Maintainer: John Doe <john@doe.com>
+Architecture: all
+File: /usr/share/ansible-test-python3-apt-decoy 644
+ Marker shipped by the decoy python3-apt package. If this file exists, apt
+ downloaded and unpacked python3-apt from the module-deps suite.
+Description: Decoy python3-apt for the module dependency auto-install tests
+ Versioned far above any real python3-apt so that it becomes the candidate
+ whenever the module-deps suite is enabled as an apt source. It ships nothing
+ but a marker file and provides none of the real apt Python bindings, so a
+ test can detect an unwanted automatic installation of python3-apt.
+ .
+ The module-deps suite is built but deliberately not enabled by setup_deb_repo;
+ a test that wants this package must add the apt source itself.
