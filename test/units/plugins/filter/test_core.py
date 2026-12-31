@@ -4,13 +4,14 @@
 
 from __future__ import annotations
 
+import time
 from unittest import mock
 
 import pytest
 
 from ansible._internal._datatag._tags import Origin
 from ansible.module_utils.common.text.converters import to_native
-from ansible.plugins.filter.core import regex_replace, register_secret, to_bool, to_uuid
+from ansible.plugins.filter.core import regex_replace, register_secret, strftime, to_bool, to_uuid
 from ansible.errors import AnsibleError, AnsibleFilterError, AnsibleTemplatePluginError
 from ansible.template import Templar, trust_as_template, is_trusted_as_template
 from ...test_utils.controller.display import emits_warnings
@@ -42,6 +43,21 @@ def test_to_uuid_invalid_namespace():
     with pytest.raises(AnsibleError) as e:
         to_uuid('example.com', namespace='11111111-2222-3333-4444-555555555')
     assert 'Invalid value' in to_native(e.value)
+
+
+@pytest.mark.parametrize(('second', 'expected'), (
+    (1730611800, '2024-11-03 01:30 -0400 -04:00 EDT'),
+    (1730615400, '2024-11-03 01:30 -0500 -05:00 EST'),
+))
+def test_strftime_local_timezone(monkeypatch: pytest.MonkeyPatch, second: int, expected: str) -> None:
+    """Keep the local offset and zone name on both sides of a DST transition."""
+    try:
+        with monkeypatch.context() as patch:
+            patch.setenv('TZ', 'EST5EDT,M3.2.0,M11.1.0')
+            time.tzset()
+            assert strftime('%Y-%m-%d %H:%M %z %:z %Z', second) == expected
+    finally:
+        time.tzset()
 
 
 @pytest.mark.parametrize('value', [None, 'nope', 1.1])
