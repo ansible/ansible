@@ -7,6 +7,7 @@ Implements a minimal multiprocessing context for an in-process LocalManager RPC 
 from __future__ import annotations
 
 import collections.abc as c
+import concurrent.futures
 import dataclasses
 import signal
 import threading
@@ -19,6 +20,13 @@ from multiprocessing.process import BaseProcess
 from ..module_utils._internal._concurrent._futures import DaemonThreadPoolExecutor
 
 _server_ready: threading.Event = threading.Event()
+
+_SERVER_START_TIMEOUT = 60.0
+"""
+Upper bound, in seconds, to wait for the local RPC server to start.
+A failure in the server thread wakes the wait immediately, so this only needs to tolerate a healthy but slow startup (e.g. a heavily loaded host)
+while still bounding a server thread that never reports ready.
+"""
 
 
 class LocalNotAProcess(BaseProcess):
@@ -45,11 +53,30 @@ class LocalNotAProcess(BaseProcess):
 
             # the only target this should see is _run_server
             # start cannot return until Server.serve_forever is called (our custom subclass sets the _server_ready event)
-            self._tpe.submit(self._target, *self._args, **self._kwargs)
+            server_future = self._tpe.submit(self._target, *self._args, **self._kwargs)
 
-            if not _server_ready.wait(5):
+            # the server thread only returns/raises before serve_forever is called if startup failed; wake up immediately instead of timing out
+            # the callback must not signal the (shared) ready event once start is over, e.g. when the server eventually shuts down
+            starting = True
+
+            def _on_server_done(_future: concurrent.futures.Future) -> None:
+                if starting:
+                    _server_ready.set()
+
+            server_future.add_done_callback(_on_server_done)
+
+            if not _server_ready.wait(_SERVER_START_TIMEOUT):
                 raise TimeoutError("Local RPC server did not start.")
+
+            if server_future.done():
+                _server_ready.clear()  # the event was set by the done callback, not by a running server; don't leave it falsely signaled
+
+                if ex := server_future.exception():
+                    raise RuntimeError("Local RPC server failed to start.") from ex
+
+                raise RuntimeError("Local RPC server exited before it started.")
         finally:
+            starting = False
             signal.signal = original_signal  # always restore default signal impl
 
 

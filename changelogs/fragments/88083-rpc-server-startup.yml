@@ -1,0 +1,6 @@
+bugfixes:
+  - >-
+    Local RPC server startup - An exception raised while starting the local RPC server is now reported immediately as the cause of the startup failure,
+    instead of being masked by a generic ``TimeoutError`` after 5 seconds.
+    The time allowed for a healthy but slow server startup, such as on a heavily loaded host, has also been increased
+    (https://github.com/ansible/ansible/issues/88083).
