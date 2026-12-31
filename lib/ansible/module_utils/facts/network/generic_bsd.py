@@ -15,11 +15,20 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import socket
 import struct
 
 from ansible.module_utils.facts.network.base import Network
+
+
+def _is_link_local(address):
+    """Return True if the supplied address is link-local, ignoring any zone index."""
+    try:
+        return ipaddress.ip_address(address.split('%')[0]).is_link_local
+    except ValueError:
+        return False
 
 
 class GenericBsdIfconfigNetwork(Network):
@@ -314,6 +323,12 @@ class GenericBsdIfconfigNetwork(Network):
 
         if len(ipinfo) == 0:
             ipinfo = ifinfo[ip_type]
+
+            if ip_type == 'ipv6':
+                # ifconfig lists the link-local address first, but it is not routable off-link,
+                # so fall back to it only when the interface has no other address
+                routable = [x for x in ipinfo if not _is_link_local(x.get('address', ''))]
+                ipinfo = routable or ipinfo
 
         if len(ipinfo) > 0:
             for item in ipinfo[0]:
