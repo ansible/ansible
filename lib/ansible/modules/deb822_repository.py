@@ -517,6 +517,55 @@ def main():
         supports_check_mode=True,
     )
 
+    check_mode = module.check_mode
+
+    changed = False
+
+    # Make a copy, so we don't mutate module.params to avoid future issues
+    params = module.params.copy()
+
+    # popped non-deb822 args
+    mode = params.pop('mode')
+    state = params.pop('state')
+    params.pop('install_python_debian')
+
+    name = params['name']
+    # Generate legacy-normalized slug for backward compatibility check
+    legacy_slug = re.sub(
+        r'[^a-z0-9-]+',
+        '',
+        re.sub(r'[_\s]+', '-', name.lower()),
+    )
+    legacy_sources = make_sources_filename(legacy_slug)
+
+    if os.path.exists(legacy_sources):
+        # Legacy file exists, reuse the old naming to maintain consistency
+        slug = legacy_slug
+    else:
+        # No legacy file, use the new naming convention
+        slug = name.replace(' ', '-')
+    sources_filename = make_sources_filename(slug)
+
+    # Removing a repository only requires deleting files, so it is handled before
+    # the python-debian library is required, probed for or installed.
+    if state == 'absent':
+        if os.path.exists(sources_filename):
+            if not check_mode:
+                os.unlink(sources_filename)
+            changed |= True
+        for ext in ('asc', 'gpg'):
+            signed_by_filename = make_signed_by_filename(slug, ext)
+            if os.path.exists(signed_by_filename):
+                if not check_mode:
+                    os.unlink(signed_by_filename)
+                changed = True
+        module.exit_json(
+            repo=None,
+            changed=changed,
+            dest=sources_filename,
+            key_filename=signed_by_filename,
+        )
+
     if not HAS_DEBIAN:
         deb_pkg_name = 'python3-debian'
         # This interpreter can't see the debian Python library- we'll do the following to try and fix that as per
@@ -566,53 +615,6 @@ def main():
             module.fail_json(msg=missing_required_lib(deb_pkg_name),
                              exception=DEBIAN_IMP_ERR)
 
-    check_mode = module.check_mode
-
-    changed = False
-
-    # Make a copy, so we don't mutate module.params to avoid future issues
-    params = module.params.copy()
-
-    # popped non-deb822 args
-    mode = params.pop('mode')
-    state = params.pop('state')
-    params.pop('install_python_debian')
-
-    name = params['name']
-    # Generate legacy-normalized slug for backward compatibility check
-    legacy_slug = re.sub(
-        r'[^a-z0-9-]+',
-        '',
-        re.sub(r'[_\s]+', '-', name.lower()),
-    )
-    legacy_sources = make_sources_filename(legacy_slug)
-
-    if os.path.exists(legacy_sources):
-        # Legacy file exists, reuse the old naming to maintain consistency
-        slug = legacy_slug
-    else:
-        # No legacy file, use the new naming convention
-        slug = name.replace(' ', '-')
-    sources_filename = make_sources_filename(slug)
-
-    if state == 'absent':
-        if os.path.exists(sources_filename):
-            if not check_mode:
-                os.unlink(sources_filename)
-            changed |= True
-        for ext in ('asc', 'gpg'):
-            signed_by_filename = make_signed_by_filename(slug, ext)
-            if os.path.exists(signed_by_filename):
-                if not check_mode:
-                    os.unlink(signed_by_filename)
-                changed = True
-        module.exit_json(
-            repo=None,
-            changed=changed,
-            dest=sources_filename,
-            key_filename=signed_by_filename,
-        )
-
     deb822 = Deb822()
     signed_by_filename = None
     for key, value in sorted(params.items()):
@@ -636,7 +638,6 @@ def main():
         deb822[format_field_name(key)] = value
 
     repo = deb822.dump()
-    sources_filename = make_sources_filename(slug)
 
     changed |= write_file_if_changed(module, sources_filename, to_bytes(repo))
 
