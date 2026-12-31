@@ -10,6 +10,7 @@ import json
 import shlex
 import shutil
 import os
+import re
 import subprocess
 import sys
 import traceback
@@ -71,6 +72,11 @@ def daemonize_self():
     os.dup2(dev_null.fileno(), sys.stderr.fileno())
 
 
+# ECMA-48 OSC terminal escape sequences that the environment can emit around module output when it runs on a TTY
+# See systemd's OSC 3008 "Hierarchical Context Signalling", https://uapi-group.org/specifications/specs/osc_context/
+_OSC_LINE = re.compile(r'^\s*\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)\s*$')
+
+
 # NB: this function copied from module_utils/json_utils.py. Ensure any changes are propagated there.
 # FUTURE: AnsibleModule-ify this module so it's Ansiballz-compatible and can use the module_utils copy of this function.
 def _filter_non_json_lines(data):
@@ -88,7 +94,7 @@ def _filter_non_json_lines(data):
 
     for start, line in enumerate(lines):
         line = line.strip()
-        if line.startswith(u'{'):
+        if line.startswith('{'):
             break
     else:
         raise ValueError('No start of json char found')
@@ -97,19 +103,17 @@ def _filter_non_json_lines(data):
     lines = lines[start:]
 
     for reverse_end_offset, line in enumerate(reversed(lines)):
-        if line.strip().endswith(u'}'):
+        if line.strip().endswith('}'):
             break
     else:
         raise ValueError('No end of json char found')
 
     if reverse_end_offset > 0:
         # Trailing junk is uncommon and can point to things the user might
-        # want to change.  So print a warning if we find any
+        # want to change.  So print a warning if we find any (except OSC)
         trailing_junk = lines[len(lines) - reverse_end_offset:]
-        for line in trailing_junk:
-            if line.strip():
-                warnings.append('Module invocation had junk after the JSON data: %s' % '\n'.join(trailing_junk))
-                break
+        if any(line.strip() and not _OSC_LINE.match(line) for line in trailing_junk):
+            warnings.append(f'Module invocation had junk after the JSON data: {"\n".join(trailing_junk)}')
 
     lines = lines[:(len(lines) - reverse_end_offset)]
 

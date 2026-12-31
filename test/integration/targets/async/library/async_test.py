@@ -35,5 +35,10 @@ def main():
         if 'trailing_junk' in fail_mode:
             print("trailing junk after module output")
 
+        if 'trailing_osc' in fail_mode:
+            # OSC sequences injected by the environment (e.g. pam_systemd on a TTY)
+            # must be filtered without producing a junk warning (issue #86122)
+            print('\033]3008;end=ff18d619742f49ffb162357d5b4f42e1\033\\')
+
 
 main()
