@@ -12,6 +12,8 @@
 
   - import_tasks: 'url-with-deps.yml'
 
+  - import_tasks: 'deb-lock.yml'
+
   - import_tasks: 'apt-multiarch.yml'
 
   - import_tasks: 'apt-builddep.yml'

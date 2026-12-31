@@ -1,0 +1,53 @@
+- vars:
+    foo_deb: "{{ repodir }}/dists/stable/main/binary-all/foo_1.0.0_all.deb"
+  block:
+    - name: Ensure foo is not installed
+      apt:
+        name: foo
+        state: absent
+
+    - name: Hold the dpkg frontend lock for a while
+      command:
+        argv:
+          - "{{ ansible_python_interpreter }}"
+          - -c
+          - |
+            import fcntl, time
+            with open('/var/lib/dpkg/lock-frontend', 'w') as lock:
+                fcntl.lockf(lock, fcntl.LOCK_EX)
+                time.sleep(20)
+      async: 60
+      poll: 0
+      register: lock_holder
+
+    - name: Install a deb file without waiting for the lock
+      apt:
+        deb: "{{ foo_deb }}"
+        lock_timeout: 0
+      ignore_errors: true
+      register: deb_no_wait
+
+    - name: Install a deb file while the lock is still held
+      apt:
+        deb: "{{ foo_deb }}"
+      register: deb_wait
+
+    - assert:
+        that:
+          - deb_no_wait is failed
+          - "'locked by' in deb_no_wait.stderr"
+          - deb_wait is changed
+
+  always:
+    - name: Wait for the lock to be released
+      async_status:
+        jid: "{{ lock_holder.ansible_job_id }}"
+      register: lock_result
+      until: lock_result is finished
+      retries: 30
+      delay: 1
+
+    - name: Remove foo
+      apt:
+        name: foo
+        state: absent

@@ -961,8 +961,15 @@ def install_deb(
 
         cmd = "dpkg %s -i %s" % (options, " ".join(pkgs_to_install))
 
+        deadline = time.time() + lock_timeout
+
         with PolicyRcD(m):
             rc, out, err = m.run_command(cmd)
+
+            # dpkg has no equivalent to DPkg::Lock::Timeout, it fails right away when another process holds the lock
+            while rc != 0 and re.search(r'^dpkg: error: dpkg .*(is|was) locked by', err, re.MULTILINE) and time.time() < deadline:
+                time.sleep(1)
+                rc, out, err = m.run_command(cmd)
 
         if "stdout" in retvals:
             stdout = retvals["stdout"] + out
