@@ -1820,13 +1820,8 @@ INJECT_FACTS_AS_VARS:
   default: True
   description:
     - Facts are available inside the ``ansible_facts`` variable, this setting also pushes them as their own vars in the main namespace.
-    - Inside ``ansible_facts``, a leading ``ansible_`` prefix is stripped from fact names returned by modules such as
-      ``ansible.builtin.setup`` (except ``ansible_local``).
-    - In the main namespace, facts are injected as top-level variables using the exact names returned by the module,
-      without adding an ``ansible_`` prefix.
-    - For example, ``ansible.builtin.setup`` returns keys like ``ansible_os_family`` (injected as ``ansible_os_family``),
-      whereas modules such as ``ansible.builtin.service_facts`` return unprefixed keys like ``services``
-      (injected as ``services``, not ``ansible_services``).
+    - Unlike inside the ``ansible_facts`` dictionary, where an ``ansible_`` prefix is removed if present,
+      top-level variables keep the exact names returned by the module (Ansible does not add an ``ansible_`` prefix).
   env: [{name: ANSIBLE_INJECT_FACT_VARS}]
   ini:
   - {key: inject_facts_as_vars, section: defaults}
