@@ -25,7 +25,8 @@ class InterpreterDiscoveryRequiredError(Exception):
 
 def discover_interpreter(action, interpreter_name, discovery_mode, task_vars):
     """Probe the target host for a Python interpreter from the `INTERPRETER_PYTHON_FALLBACK` list, returning the first found or `/usr/bin/python3` if none."""
-    host = task_vars.get('inventory_hostname', 'unknown')
+    # A delegated task discovers its interpreter on the delegated host, not the inventory host.
+    host = action._task.delegate_to or task_vars.get('inventory_hostname', 'unknown')
     res = None
     found_interpreters = [_FALLBACK_INTERPRETER]  # fallback value
     is_silent = discovery_mode.endswith('_silent')

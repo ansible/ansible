@@ -8,3 +8,5 @@ ansible-playbook discovery.yml -i ../../inventory "${@}"
 ansible-playbook bad-connection.yml -vvv 2>&1 | tee discovery.txt
 
 grep 'Attempting python interpreter discovery.' discovery.txt
+
+ansible-playbook delegate_discovery.yml -i ../../inventory "${@}"
