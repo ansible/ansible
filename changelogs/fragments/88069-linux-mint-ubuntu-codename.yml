@@ -1,0 +1,2 @@
+minor_changes:
+  - distribution facts - add ``ansible_distribution_ubuntu_codename`` fact for Ubuntu-based Linux Mint installations by reading ``UBUNTU_CODENAME`` from ``/etc/os-release`` (https://github.com/ansible/ansible/issues/88069).

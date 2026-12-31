@@ -1,0 +1,38 @@
+{
+    "name": "Linux Mint 22.1",
+    "distro": {
+        "codename": "xia",
+        "id": "linuxmint",
+        "name": "Linux Mint",
+        "version": "22.1",
+        "version_best": "22.1",
+        "os_release_info": {
+            "name": "Linux Mint",
+            "version": "22.1 (Xia)",
+            "id": "linuxmint",
+            "id_like": "ubuntu debian",
+            "version_id": "22.1",
+            "version_codename": "xia",
+            "ubuntu_codename": "noble",
+            "codename": "xia",
+            "release_codename": "Xia"
+        },
+        "lsb_release_info": {}
+    },
+    "input": {
+        "/etc/os-release": "NAME=\"Linux Mint\"\nVERSION=\"22.1 (Xia)\"\nID=linuxmint\nID_LIKE=\"ubuntu debian\"\nVERSION_ID=\"22.1\"\nVERSION_CODENAME=xia\nUBUNTU_CODENAME=noble\n"
+    },
+    "platform.dist": [
+        "linuxmint",
+        "22.1",
+        "xia"
+    ],
+    "result": {
+        "distribution": "Linux Mint",
+        "distribution_version": "22.1",
+        "distribution_release": "xia",
+        "distribution_major_version": "22",
+        "distribution_ubuntu_codename": "noble",
+        "os_family": "Debian"
+    }
+}
