@@ -700,15 +700,16 @@ class GroupTuple(t.NamedTuple):
         return tuple.__repr__(self)
 
 
-_lazy_containers.register_known_types(GroupTuple)
-
-
+@accept_lazy_markers
 @pass_environment
 def _cleansed_groupby(*args, **kwargs):
     res = sync_do_groupby(*args, **kwargs)
     res = [GroupTuple(grouper=g.grouper, list=g.list) for g in res]
 
     return res
+
+
+_lazy_containers.register_known_types(GroupTuple)
 
 # DTFIX-FUTURE: make these dumb wrappers more dynamic
 
