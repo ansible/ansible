@@ -9,6 +9,11 @@ from ansible.module_utils._internal._secrets import AnsibleSecretMaskError, Secr
 _K = _t.TypeVar("_K")
 _V = _t.TypeVar("_V")
 
+# Keys in the reserved ``_ansible_`` namespace are controller control data, not user values, so they are
+# never secrets: masking them corrupts result handling (e.g. ``_ansible_verbose_always`` gating callback
+# output) and leaks placeholder-mangled names into serialized results. Their values are still masked.
+_RESERVED_KEY_PREFIX = "_ansible_"
+
 
 @_t.overload
 def mask_object(
@@ -45,6 +50,10 @@ def mask_object(
     {'stdout': 'stdout_lines'}. A secret spanning multiple lines won't match to the registered secret so this mapping
     allows the masker to rebuild the splitlines() from the newly masked value. This mapping happens under every dict in
     the object graph recursively.
+
+    Keys in the reserved ``_ansible_`` namespace are passed through unmasked: they are controller control data,
+    not user values, and masking them breaks result handling (e.g. ``_ansible_verbose_always`` gating callback
+    output). The values under them are still masked.
     """
     masker = _secret_masker
 
@@ -118,7 +127,7 @@ class _Walker:
         tracked = {}
 
         for key, item in value.items():
-            new_key = self.mask(key)
+            new_key = key if isinstance(key, str) and key.startswith(_RESERVED_KEY_PREFIX) else self.mask(key)
 
             # If the key is part of the derived lines mapping, we pretend it is
             # not masked as it will be re-masked if the source text changed.

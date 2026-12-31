@@ -154,6 +154,24 @@ def test_mask_object_lines_keys_rebuilds_lines_from_masked_text(masker):
     assert actual == expected
 
 
+def test_mask_object_reserved_ansible_keys_are_not_masked(masker):
+    masker.register_secret_text("ansible")
+    value = {"_ansible_verbose_always": True, "changed": "ansible", "results": [{"_ansible_item_label": "ansible", "user_key": "ansible"}]}
+
+    assert mask_object(value) == {
+        "_ansible_verbose_always": True,
+        "changed": "$REDACTED$",
+        "results": [{"_ansible_item_label": "$REDACTED$", "user_key": "$REDACTED$"}],
+    }
+
+
+def test_mask_object_reserved_ansible_keys_do_not_collide_with_masked_user_keys(masker):
+    masker.register_secret_text("ansible")
+    value = {"_ansible_verbose_always": True, "_$REDACTED$_verbose_always": "ansible"}
+
+    assert mask_object(value) == {"_ansible_verbose_always": True, "_$REDACTED$_verbose_always": "$REDACTED$"}
+
+
 def test_mask_object_lines_keys_applies_at_any_depth_and_key_order(masker):
     input_item = {
         "stdout_lines": ["a line1", "line2"],
