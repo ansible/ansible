@@ -1299,3 +1299,19 @@ def test_cache_missing_results_raises_descriptive_error(mocker):
             cache=True,
             cache_key='/api/v1/roles/'
         )
+
+
+@pytest.mark.parametrize('http_code,expected', [
+    (429, True),
+    (502, True),
+    (503, True),
+    (520, True),
+    (404, False),
+])
+def test_should_retry_error_http_codes(http_code, expected):
+    http_error = MagicMock()
+    http_error.code = http_code
+    http_error.geturl.return_value = 'https://galaxy.ansible.com/api/'
+    http_error.read.return_value = b'{}'
+    error = GalaxyError(http_error, 'test error')
+    assert galaxy_api.should_retry_error(error) is expected
