@@ -3,6 +3,10 @@
 set -eux -o pipefail
 
 ansible --version
+if env -u PYTHONWARNINGS ansible --version 2>&1 | grep -Eq 'CryptographyDeprecationWarning|DSA is deprecated'; then
+  echo "Unexpected DSA deprecation warning from ansible --version"
+  exit 1
+fi
 ansible --help
 
 ansible testhost -i ../../inventory -m ping  "$@"
