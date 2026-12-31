@@ -134,15 +134,15 @@
       assert:
         that:
           - absent_plain is failed
-          - absent_plain.msg is contains("Refusing to auto-install python3-apt in order to remove it")
+          - absent_plain.msg is contains("Refusing to auto-install python3-apt as it is slated to be removed.")
           - absent_check_mode is failed
-          - absent_check_mode.msg is contains("Refusing to auto-install python3-apt in order to remove it")
+          - absent_check_mode.msg is contains("Refusing to auto-install python3-apt as it is slated to be removed.")
           - absent_no_autoinstall is failed
-          - absent_no_autoinstall.msg is contains("Refusing to auto-install python3-apt in order to remove it")
+          - absent_no_autoinstall.msg is contains("Refusing to auto-install python3-apt as it is slated to be removed.")
           - absent_qualified.results | map(attribute='failed') | unique | list == [true]
           - absent_qualified.results
             | map(attribute='msg')
-            | select('contains', 'Refusing to auto-install python3-apt in order to remove it')
+            | select('contains', 'Refusing to auto-install python3-apt as it is slated to be removed.')
             | list | length == absent_qualified.results | length
 
     - name: Verify disabling auto-install is transaction-free
