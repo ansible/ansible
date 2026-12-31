@@ -127,7 +127,9 @@ def test_ensure_type(value: object, value_type: str, expected_value: object) -> 
     (b'a', 'list', "Invalid value provided for 'list': b'a'"),
     (1, 'none', "Invalid value provided for 'none': 1"),
     (1, 'path', "Invalid value provided for 'path': 1"),
+    ('', 'path', "Invalid value provided for 'path': ''"),
     (1, 'tmp', "Invalid value provided for 'tmp': 1"),
+    ('', 'tmp', "Invalid value provided for 'tmp': ''"),
     (1, 'pathspec', "Invalid value provided for 'pathspec': 1"),
     (b'a', 'pathspec', "Invalid value provided for 'pathspec': b'a'"),
     ([b'a'], 'pathspec', "Invalid value provided for 'pathspec': [b'a']"),
@@ -354,3 +356,17 @@ def test_config_trust_from_file(tmp_path: pathlib.Path) -> None:
     assert origin
     assert origin.path == str(cfg_path)
     assert origin.description == "section 'testing' option 'valid'"
+
+
+def test_empty_vault_password_file_env_var(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    # An empty ANSIBLE_VAULT_PASSWORD_FILE must not resolve to the current
+    # directory (which Ansible would then try to execute as a password
+    # script); it overrides the config file value with the default, None.
+    cfg_path = tmp_path / 'ansible.cfg'
+    cfg_path.write_text("[defaults]\nvault_password_file = /tmp/vault-pass.txt\n")
+    monkeypatch.setenv('ANSIBLE_VAULT_PASSWORD_FILE', '')
+
+    value, origin = ConfigManager(str(cfg_path)).get_config_value_and_origin('DEFAULT_VAULT_PASSWORD_FILE')
+
+    assert value is None
+    assert origin == 'default'

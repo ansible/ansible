@@ -113,8 +113,9 @@ def ensure_type(value: object, value_type: str | None, origin: str | None = None
     * float: Return a `float`. Accepts any `str` parseable by `float` or numeric value (including `bool`).
     * list: Return a `list`. Accepts `list` or `Sequence`. Also accepts, `str`, splitting on ',' while stripping whitespace and unquoting items.
     * none: Return `None`. Accepts only the string "None".
-    * path: Return a resolved path. Accepts `str`.
+    * path: Return a resolved path. Accepts a non-empty `str`.
     * temppath/tmppath/tmp: Return a unique temporary directory inside the resolved path specified by the value.
+      Accepts a non-empty `str`.
     * pathspec: Return a `list` of resolved paths. Accepts a `list` or `Sequence`. Also accepts `str`, splitting on ':'.
     * pathlist: Return a `list` of resolved paths. Accepts a `list` or `Sequence`. Also accepts `str`, splitting on `,` while stripping whitespace from paths.
     * dictionary/dict: Return a `dict`. Accepts `dict` or `Mapping`.
@@ -196,11 +197,11 @@ def _ensure_type(value: object, value_type: str | None, origin: str | None = Non
                 return None
 
         case 'path':
-            if isinstance(value, str):
+            if isinstance(value, str) and value:
                 return resolve_path(value, basedir=basedir)
 
         case 'temppath' | 'tmppath' | 'tmp':
-            if isinstance(value, str):
+            if isinstance(value, str) and value:
                 value = resolve_path(value, basedir=basedir)
 
                 if not os.path.exists(value):
