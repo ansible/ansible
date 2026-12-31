@@ -1,0 +1,145 @@
+- name: test GnuPG signature verification of locally built collections
+  # https://github.com/ansible/ansible/issues/81597
+  vars:
+    test_dir: "{{ galaxy_dir }}/offline_signatures"
+    init_dir: "{{ test_dir }}/setup"
+    build_dir: "{{ test_dir }}/build"
+    install_dir: "{{ test_dir }}/collections"
+    gpg_dir: "{{ test_dir }}/gpg"
+    keyring: "{{ gpg_dir }}/pubring.kbx"
+    collection_tar: "{{ build_dir }}/ns-signed-1.0.0.tar.gz"
+    manifest_file: "{{ test_dir }}/MANIFEST.json"
+    signature_file: "{{ test_dir }}/MANIFEST.json.asc"
+    other_signature_file: "{{ test_dir }}/other-MANIFEST.json.asc"
+    install_opts: "-p {{ install_dir }} --keyring {{ keyring }} -s offline"
+  block:
+    - name: create test directories
+      file:
+        path: "{{ item }}"
+        state: directory
+      loop:
+        - "{{ init_dir }}"
+        - "{{ build_dir }}"
+        - "{{ install_dir }}"
+
+    - name: create gpg homedir with restricted permissions
+      file:
+        path: "{{ gpg_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: generate a gpg key pair for signing
+      command: >
+        gpg --batch --no-tty --pinentry-mode loopback --passphrase '' --homedir {{ gpg_dir }}
+        --quick-gen-key "ansible-test <ansible-test@example.com>" rsa2048 sign never
+
+    - name: initialize a collection
+      command: ansible-galaxy collection init ns.signed --init-path {{ init_dir }}
+
+    - name: build the collection
+      command: ansible-galaxy collection build {{ init_dir }}/ns/signed --output-path {{ build_dir }}
+
+    - name: extract MANIFEST.json from the built collection
+      command: tar xf {{ collection_tar }} -C {{ test_dir }} MANIFEST.json
+
+    - name: sign the MANIFEST.json with the generated key
+      command: >
+        gpg --batch --no-tty --pinentry-mode loopback --passphrase '' --homedir {{ gpg_dir }} --detach-sign --armor
+        --output {{ signature_file }} {{ manifest_file }}
+
+    - name: create and sign different content to produce an invalid signature
+      copy:
+        content: "not a MANIFEST.json"
+        dest: "{{ test_dir }}/other-MANIFEST.json"
+
+    - name: sign the different content with the generated key
+      command: >
+        gpg --batch --no-tty --pinentry-mode loopback --passphrase '' --homedir {{ gpg_dir }} --detach-sign --armor
+        --output {{ other_signature_file }} {{ test_dir }}/other-MANIFEST.json
+
+    - name: install a local collection with a keyring configured but no signatures
+      command: ansible-galaxy collection install {{ collection_tar }} {{ install_opts }}
+      register: install_no_signatures
+
+    - assert:
+        that:
+          - '"ns.signed:1.0.0 was installed successfully" in install_no_signatures.stdout'
+
+    - name: empty the installed collections dir
+      file:
+        path: "{{ install_dir }}"
+        state: "{{ item }}"
+      loop:
+        - absent
+        - directory
+
+    - name: install a local collection verifying a user-supplied signature
+      command: >
+        ansible-galaxy collection install {{ collection_tar }} {{ install_opts }}
+        --signature file://{{ signature_file }}
+      register: install_with_signature
+
+    - assert:
+        that:
+          - '"ns.signed:1.0.0 was installed successfully" in install_with_signature.stdout'
+
+    - name: empty the installed collections dir
+      file:
+        path: "{{ install_dir }}"
+        state: "{{ item }}"
+      loop:
+        - absent
+        - directory
+
+    - name: install a local collection with a signature that does not verify
+      command: >
+        ansible-galaxy collection install {{ collection_tar }} {{ install_opts }}
+        --signature file://{{ other_signature_file }}
+      ignore_errors: yes
+      register: install_bad_signature
+
+    - assert:
+        that:
+          - install_bad_signature.failed
+          - '"Not installing ns.signed because GnuPG signature verification failed" in install_bad_signature.stderr'
+          - '"Unexpected Exception" not in install_bad_signature.stderr'
+
+    - name: empty the installed collections dir
+      file:
+        path: "{{ install_dir }}"
+        state: "{{ item }}"
+      loop:
+        - absent
+        - directory
+
+    - name: install a local collection requiring signatures without providing any
+      command: ansible-galaxy collection install {{ collection_tar }} {{ install_opts }}
+      environment:
+        ANSIBLE_GALAXY_REQUIRED_VALID_SIGNATURE_COUNT: "+all"
+      ignore_errors: yes
+      register: install_strict_no_signatures
+
+    - assert:
+        that:
+          - install_strict_no_signatures.failed
+          - '"Not installing ns.signed because GnuPG signature verification failed" in install_strict_no_signatures.stderr'
+          - '"Unexpected Exception" not in install_strict_no_signatures.stderr'
+
+    - name: install a local collection with a missing signature source
+      command: >
+        ansible-galaxy collection install {{ collection_tar }} {{ install_opts }}
+        --signature file://{{ test_dir }}/missing-MANIFEST.json.asc
+      ignore_errors: yes
+      register: install_missing_signature
+
+    - assert:
+        that:
+          - install_missing_signature.failed
+          - '"Failed to get signature for collection verification from" in install_missing_signature.stderr'
+          - '"Unexpected Exception" not in install_missing_signature.stderr'
+
+  always:
+    - name: clean up test directories
+      file:
+        path: "{{ test_dir }}"
+        state: absent

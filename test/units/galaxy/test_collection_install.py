@@ -971,6 +971,47 @@ def test_install_collection_with_no_dependency(collection_artifact, monkeypatch)
     assert actual_manifest['collection_info']['version'] == '0.1.0'
 
 
+def test_install_collection_with_keyring_and_no_signatures(collection_artifact):
+    collection_path, collection_tar = collection_artifact
+    temp_path = os.path.split(collection_tar)[0]
+    shutil.rmtree(collection_path)
+
+    concrete_artifact_cm = collection.concrete_artifact_manager.ConcreteArtifactsManager(
+        temp_path, validate_certs=False, keyring='~/.ansible/pubring.kbx', required_signature_count='1')
+    requirements = [Requirement('ansible_namespace.collection', '0.1.0', to_text(collection_tar), 'file', None)]
+    collection.install_collections(
+        requirements, to_text(temp_path), [], False, False, False, False, False, False,
+        concrete_artifact_cm, False, False, set())
+
+    assert os.path.isdir(collection_path)
+
+
+def test_install_collection_with_keyring_and_signatures(collection_artifact, monkeypatch):
+    collection_path, collection_tar = collection_artifact
+    temp_path = os.path.split(collection_tar)[0]
+    shutil.rmtree(collection_path)
+
+    mock_get_signature_from_source = MagicMock(return_value='good_signature')
+    monkeypatch.setattr(
+        dependency_resolution.providers, 'get_signature_from_source', mock_get_signature_from_source)
+    mock_run_gpg_verify = MagicMock(return_value=('somestdout', 0,))
+    monkeypatch.setattr(collection, 'run_gpg_verify', mock_run_gpg_verify)
+    monkeypatch.setattr(collection, 'parse_gpg_errors', MagicMock(return_value=iter([])))
+
+    concrete_artifact_cm = collection.concrete_artifact_manager.ConcreteArtifactsManager(
+        temp_path, validate_certs=False, keyring='~/.ansible/pubring.kbx', required_signature_count='1')
+    requirements = [
+        Requirement('ansible_namespace.collection', '0.1.0', to_text(collection_tar), 'file', frozenset({'file:///tmp/signature.asc'})),
+    ]
+    collection.install_collections(
+        requirements, to_text(temp_path), [], False, False, False, False, False, False,
+        concrete_artifact_cm, False, False, set())
+
+    assert os.path.isdir(collection_path)
+    mock_get_signature_from_source.assert_called_once_with('file:///tmp/signature.asc')
+    assert mock_run_gpg_verify.call_count == 1
+
+
 @pytest.mark.parametrize(
     "signatures,required_successful_count,ignore_errors,expected_success",
     [
@@ -992,9 +1033,14 @@ def test_install_collection_with_no_dependency(collection_artifact, monkeypatch)
         # 2 signatures are required, but only 1 is successful.
         (["good_signature", collection.gpg.GpgBadArmor(status='failed')], '2', ["BADARMOR"], False),
         (["good_signature", "good_signature"], '2', [], True),
+        # Candidates without any signatures may pass None instead of an empty iterable
+        (None, '1', [], True),
+        (None, '+1', [], False),
+        (None, 'all', [], True),
+        (None, '+all', [], False),
     ]
 )
-def test_verify_file_signatures(signatures: list[str], required_successful_count: str, ignore_errors: list[str], expected_success: bool) -> None:
+def test_verify_file_signatures(signatures: list[str] | None, required_successful_count: str, ignore_errors: list[str], expected_success: bool) -> None:
     def gpg_error_generator(results):
         for result in results:
             if isinstance(result, collection.gpg.GpgBaseError):
