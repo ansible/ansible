@@ -1,0 +1,2 @@
+bugfixes:
+  - find - stop searching additional ``paths`` once ``limit`` has been reached so total matched files do not exceed ``limit``.
