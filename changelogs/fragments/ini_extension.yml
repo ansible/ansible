@@ -1,0 +1,5 @@
+minor_changes:
+  - ini inventory plugin - added a ``strict_extension`` option that restricts valid inventory to specific extensions.
+deprecated_features:
+  - ini inventory plugin - parsing inventory sources that do not have a ``.ini`` extension is deprecated and will stop working in ansible-core 2.26.
+    Rename inventory sources to use a ``.ini`` extension, or set the ``strict_extension`` option to ``False``.
