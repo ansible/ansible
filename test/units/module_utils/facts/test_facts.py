@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import os
+import typing as t
 
 import pytest
 
@@ -27,15 +28,16 @@ import unittest
 from unittest.mock import Mock, patch
 
 from ansible.module_utils import facts
+from ansible.module_utils.facts.collector import BaseFactCollector
 from ansible.module_utils.facts import hardware
 from ansible.module_utils.facts import network
 from ansible.module_utils.facts import virtual
 
 
 class BaseTestFactsPlatform(unittest.TestCase):
-    platform_id = 'Generic'
-    fact_class = hardware.base.Hardware
-    collector_class = None
+    platform_id: str = 'Generic'
+    fact_class: type[t.Any] | None = hardware.base.Hardware
+    collector_class: type[BaseFactCollector] | None = None
 
     """Verify that the automagic in Hardware.__new__ selects the right subclass."""
     @patch('platform.system')

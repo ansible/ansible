@@ -7,7 +7,7 @@ import collections
 from ansible.modules.apt import expand_pkgspec_from_fnmatches
 import pytest
 
-FakePackage = collections.namedtuple("Package", ("name",))
+FakePackage = collections.namedtuple("FakePackage", ("name",))
 fake_cache = [
     FakePackage("apt"),
     FakePackage("apt-utils"),
