@@ -34,6 +34,7 @@ from .host_profiles import (
 )
 
 from .ssh import (
+    SSH_KEEPALIVE_OPTIONS,
     ssh_options_to_str,
 )
 
@@ -190,6 +191,7 @@ def create_posix_inventory(args: EnvironmentConfig, path: str, target_hosts: lis
             ansible_port=ssh.settings.port,
             ansible_user=ssh.settings.user,
             ansible_ssh_private_key_file=ssh.settings.identity_file,
+            ansible_ssh_common_args=ssh_options_to_str(SSH_KEEPALIVE_OPTIONS),
             ansible_ssh_extra_args=ssh_options_to_str(ssh.settings.options),
         )
 

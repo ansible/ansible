@@ -28,6 +28,12 @@ from .config import (
     EnvironmentConfig,
 )
 
+SSH_KEEPALIVE_OPTIONS: dict[str, t.Union[int, str]] = dict(
+    ServerAliveCountMax=4,
+    ServerAliveInterval=15,
+)
+"""SSH options which keep idle connections alive and detect unresponsive servers."""
+
 
 @dataclasses.dataclass
 class SshConnectionDetail:
@@ -179,10 +185,9 @@ def create_ssh_command(
         BatchMode='yes',
         ExitOnForwardFailure='yes',
         LogLevel='ERROR',
-        ServerAliveCountMax=4,
-        ServerAliveInterval=15,
         StrictHostKeyChecking='no',
         UserKnownHostsFile='/dev/null',
+        **SSH_KEEPALIVE_OPTIONS,
     )
 
     ssh_options.update(options or {})

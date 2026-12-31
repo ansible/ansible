@@ -1,0 +1,3 @@
+minor_changes:
+  - ansible-test - Set ``ServerAliveInterval`` and ``ServerAliveCountMax`` through ``ansible_ssh_common_args`` for hosts managed by ``ansible-test``. This
+    ensures that a long running task with no output will not been seen as an idle connection and thus dropped silently and hanging the test.
