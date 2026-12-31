@@ -1,0 +1,2 @@
+minor_changes:
+  - "ansible-test acme cloud plugin - support ML-DSA account keys and certificates (https://github.com/ansible/ansible/pull/88074)."
