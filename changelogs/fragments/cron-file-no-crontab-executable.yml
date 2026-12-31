@@ -1,0 +1,3 @@
+bugfixes:
+  - cron - no longer require the ``crontab`` executable when ``cron_file`` is
+    used, as the file is read and written directly (https://github.com/ansible/ansible/issues/88150).

@@ -424,3 +424,37 @@
       cron:
         name: test bad executable cron task
         state: absent
+
+# BusyBox does not have /etc/cron.d
+- name: The crontab executable is not needed to manage a cron_file
+  when: ansible_facts["distribution"] != "Alpine"
+  block:
+    - name: Create a cron file (check mode)
+      cron: &cron_file_no_executable
+        cron_file: cron_no_executable
+        name: "integration test cron"
+        job: 'ls'
+        user: root
+        executable: no_such_crontab
+      check_mode: yes
+      register: cron_file_check
+
+    - name: Create a cron file
+      cron: *cron_file_no_executable
+      register: cron_file_create
+
+    - name: Create a cron file again
+      cron: *cron_file_no_executable
+      register: cron_file_again
+
+    - assert:
+        that:
+          - cron_file_check is changed
+          - cron_file_create is changed
+          - cron_file_again is not changed
+
+  always:
+    - name: Remove the cron file
+      file:
+        path: /etc/cron.d/cron_no_executable
+        state: absent
