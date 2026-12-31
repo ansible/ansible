@@ -433,3 +433,70 @@ class TestPlayIterator(unittest.TestCase):
         # test a regular insertion
         s_copy = s.copy()
         res_state = itr._insert_tasks_into_state(s_copy, task_list=[MagicMock()])
+
+    def _collect_tasks_with_start_at(self, gather_facts, start_at_task):
+        init_plugin_loader()
+        fake_loader = DictDataLoader({
+            "test_play.yml": f"""
+            - hosts: all
+              gather_facts: {str(gather_facts).lower()}
+              tasks:
+              - name: task-1
+                debug: msg="1"
+              - name: task-2
+                debug: msg="2"
+              - name: task-3
+                debug: msg="3"
+            """,
+        })
+
+        mock_var_manager = MagicMock()
+        mock_var_manager._fact_cache = {}
+        mock_var_manager.get_vars.return_value = {}
+        mock_var_manager._facts_gathered_for_host.return_value = False
+
+        p = Playbook.load('test_play.yml', loader=fake_loader, variable_manager=mock_var_manager)
+
+        host = MagicMock()
+        host.name = host.get_name.return_value = 'host00'
+
+        inventory = MagicMock()
+        inventory.get_hosts.return_value = [host]
+        inventory.filter_hosts.return_value = [host]
+
+        play_context = PlayContext(play=p._entries[0])
+        play_context.start_at_task = start_at_task
+
+        itr = PlayIterator(
+            inventory=inventory,
+            play=p._entries[0],
+            play_context=play_context,
+            variable_manager=mock_var_manager,
+            all_vars={},
+        )
+
+        tasks = []
+        while True:
+            task = itr.get_next_task_for_host(host)[1]
+            if task is None:
+                break
+            tasks.append(task.name)
+        return tasks
+
+    def test_play_iterator_start_at_first_task(self):
+        self.assertEqual(
+            self._collect_tasks_with_start_at(gather_facts=False, start_at_task='task-1'),
+            ['task-1', 'task-2', 'task-3'],
+        )
+        self.assertEqual(
+            self._collect_tasks_with_start_at(gather_facts=True, start_at_task='task-1'),
+            ['Gathering Facts', 'task-1', 'task-2', 'task-3'],
+        )
+        self.assertEqual(
+            self._collect_tasks_with_start_at(gather_facts=False, start_at_task='task-2'),
+            ['task-2', 'task-3'],
+        )
+        self.assertEqual(
+            self._collect_tasks_with_start_at(gather_facts=True, start_at_task='task-2'),
+            ['Gathering Facts', 'task-2', 'task-3'],
+        )

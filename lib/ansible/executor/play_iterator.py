@@ -312,7 +312,7 @@ class PlayIterator:
                     task = self._blocks[0].block[1]
 
                 state.run_state = IteratingStates.TASKS
-                if not state.did_start_at_task:
+                if not state.did_start_at_task or state.cur_block == 0:
                     state.cur_block += 1
                     state.cur_regular_task = 0
                     state.cur_rescue_task = 0
