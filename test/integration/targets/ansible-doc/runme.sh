@@ -316,3 +316,6 @@ ansible-doc -t filter map 2>&1 |grep "${GREP_OPTS[@]}" '(Jinja2)'
 
 echo "test missing description in test_role4 argument spec"
 ansible-doc -t role -r ./roles test_role4 2>&1 >/dev/null | grep -q 'Error extracting role docs from '\''test_role4'\'': All (sub-)options and return values must have a '\''description'\'' field'
+
+echo "test that a reader which exits early does not cause an error or traceback"
+python broken_pipe.py
