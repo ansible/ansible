@@ -20,7 +20,7 @@ DOCUMENTATION:
       description: Indices or keys to extract from the initial result (subkeys/subindices).
       type: list
       elements: dictionary
-      required: true
+      required: false
 
 EXAMPLES: |
 
@@ -35,5 +35,5 @@ EXAMPLES: |
 
 RETURN:
   _value:
-    description: Resulting merge of supplied dictionaries.
-    type: dict
+    description: The extracted value(s).
+    type: list

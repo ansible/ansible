@@ -18,13 +18,13 @@ DOCUMENTATION:
 EXAMPLES: |
 
   # => 8
-  fiveroot: "{{ 32768 | root(5) }}"
+  fiveroot: "{{ 32768 | root(5) | int }}"
 
-  # 2
-  sqrt_of_2: "{{ 4 | root }}"
+  # => 2.0
+  sqrt_of_4: "{{ 4 | root }}"
 
-  # me ^^ 3
-  cuberoot_me: "{{ me | root(3) }}"
+  # => 2.0
+  cuberoot_of_eight: "{{ 8 | root(3) }}"
 
 RETURN:
   _value:

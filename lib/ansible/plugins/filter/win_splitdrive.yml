@@ -18,18 +18,19 @@ EXAMPLES: |
   # To get the last name of a file Windows path, like ['C:', '\Users\asdf\foo.txt'] out of 'C:\Users\asdf\foo.txt'
   {{ mypath | win_splitdrive }}
 
-  # To get path from UNC (Universal Naming Convention) path, like ['//host/computer', '/dir/a'] out of '//host/computer/dir/a'
-
-  # just the drive letter, like ['C:'] out of 'C:\Users\asdf\foo.txt'
+  # just the drive letter, like 'C:' out of 'C:\Users\asdf\foo.txt'
   {{ mypath | win_splitdrive | first }}
 
-  # path w/o drive letter, like ['\Users\asdf\foo.txt'] out of 'C:\Users\asdf\foo.txt'
+  # path w/o drive letter, like '\Users\asdf\foo.txt' out of 'C:\Users\asdf\foo.txt'
   {{ mypath | win_splitdrive | last }}
 
-  # just the hostname and share, like ['//host/computer'] out of '//host/computer/dir/a'
+  # To get path from UNC (Universal Naming Convention) path, like ['//host/computer', '/dir/a'] out of '//host/computer/dir/a'
+  {{ mypath | win_splitdrive }}
+
+  # just the hostname and share, like '//host/computer' out of '//host/computer/dir/a'
   {{ mypath | win_splitdrive | first }}
 
-  # path w/o hostname and share, like ['/dir/a'] out of '//host/computer/dir/a'
+  # path w/o hostname and share, like '/dir/a' out of '//host/computer/dir/a'
   {{ mypath | win_splitdrive | last }}
 
 RETURN:
