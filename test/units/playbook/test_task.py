@@ -71,6 +71,39 @@ class TestTask(unittest.TestCase):
                 with self.assertRaises(AnsibleError):
                     dummy = t.get_validated_value('delay', t.fattributes.get('delay'), delay, None)
 
+    def test_poll(self):
+        task_base = {'name': 'test', 'action': 'debug'}
+        good_params = [
+            (0, 0.0),
+            (0.1, 0.1),
+            (0.5, 0.5),
+            ('0.25', 0.25),
+            ('15', 15.0),
+            (15, 15.0),
+            (1.5, 1.5),
+            ('1.5', 1.5),
+            ('1.0', 1.0),
+        ]
+        for poll, expected in good_params:
+            with self.subTest(f'type "{type(poll)}" was not cast to float', poll=poll, expected=expected):
+                p = dict(poll=poll)
+                p.update(task_base)
+                t = Task().load_data(p)
+                self.assertEqual(t.get_validated_value('poll', t.fattributes.get('poll'), poll, None), expected)
+
+        bad_params = [
+            'E',
+            '1.E',
+            'E.1',
+        ]
+        for poll in bad_params:
+            with self.subTest(f'type "{type(poll)}" was cast to float w/o error', poll=poll):
+                p = dict(poll=poll)
+                p.update(task_base)
+                t = Task().load_data(p)
+                with self.assertRaises(AnsibleError):
+                    t.get_validated_value('poll', t.fattributes.get('poll'), poll, None)
+
     def test_task_auto_name_with_role(self):
         pass
 

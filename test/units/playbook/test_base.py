@@ -333,6 +333,19 @@ class TestBaseSubClass(TestBase):
         bsc = self._base_validate(ds)
         self.assertEqual(bsc.test_attr_int, MOST_RANDOM_NUMBER)
 
+    def test_attr_int_rejects_fractional_and_non_finite_floats(self):
+        for bad_value in (0.9999, '1.5', float('inf'), float('-inf'), float('nan'), 'inf'):
+            with self.subTest(bad_value=bad_value):
+                ds = {'test_attr_int': bad_value}
+                with self.assertRaises(AnsibleFieldAttributeError):
+                    self._base_validate(ds)
+
+    def test_attr_int_accepts_whole_number_float(self):
+        ds = {'test_attr_int': 2.0}
+        bsc = self._base_validate(ds)
+        self.assertEqual(bsc.test_attr_int, 2)
+        self.assertIsInstance(bsc.test_attr_int, int)
+
     def test_attr_int_del(self):
         MOST_RANDOM_NUMBER = 37
         ds = {'test_attr_int': MOST_RANDOM_NUMBER}

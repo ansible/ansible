@@ -1,0 +1,2 @@
+bugfixes:
+  - playbook - allow floating-point values for task ``poll`` (and ``DEFAULT_POLL_INTERVAL`` / ``--poll``) so fractional poll intervals are preserved instead of rejected or truncated, and raise ``AnsibleError`` instead of an unhandled ``OverflowError`` when coercing non-finite floats (such as ``inf``) to ``int`` field attributes (https://github.com/ansible/ansible/issues/83863).
