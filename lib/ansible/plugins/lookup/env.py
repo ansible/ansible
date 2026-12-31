@@ -67,6 +67,9 @@ class LookupModule(LookupBase):
 
         ret = []
         d = self.get_option('default')
+        # config treats an explicit default=None as unset and falls back to '', so honor it here
+        if kwargs.get('default', _DEFAULT_UNDEF) is None:
+            d = None
 
         for term in terms:
             var = term.split()[0]

@@ -9,6 +9,7 @@
           - lookup('env', 'USR', default=undef())  # expect a hint-ed undefined from the env lookup
           - lookup('env', 'USR', default=undef('custom'))  #  expect an undefined whose hint is 'custom'
           - lookup('env', 'USR', default=bogus_var)  #  expect an undefined hinting at bogus_var
+          - lookup('env', 'USR', default=None) is none  # expect None, not the '' fallback
       register: result
 
     - name: verify the lookups returned the expected results
@@ -18,6 +19,7 @@
           - result.expression_result[2] is search("environment variable 'USR' is not set")
           - result.expression_result[3] is search("custom")
           - result.expression_result[4] is search("'bogus_var' is undefined")
+          - result.expression_result[5] == true
           - result.warnings | select("search", "'USR' is not set") | length == 1
           - result.warnings | select("search", "custom") | length == 1
           - result.warnings | select("search", "'bogus_var' is undefined") | length == 1

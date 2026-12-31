@@ -53,3 +53,11 @@
 - assert:
     that:
       - expected_default_var == "some text"
+
+- name: test default=None returns None instead of failing
+  set_fact:
+    expected_none_var: '{{ lookup("vars", "doesnotexist", default=None) }}'
+
+- assert:
+    that:
+      - expected_none_var is none
