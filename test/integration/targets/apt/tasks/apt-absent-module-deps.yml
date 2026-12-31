@@ -1,0 +1,183 @@
+- vars:
+    decoy_suite: module-deps
+    decoy_version: "99.0.0"
+    decoy_marker: /usr/share/ansible-test-python3-apt-decoy
+    decoy_repo_name: apt_absent_decoy
+
+  block:
+    - name: Enable the decoy repo
+      deb822_repository:
+        name: "{{ decoy_repo_name }}"
+        uris: "file://{{ repodir }}"
+        suites: "{{ decoy_suite }}"
+        components: main
+        architectures: all
+        trusted: true
+        state: present
+
+    # Populate the apt lists so the decoy is the cached candidate. Every module
+    # call under test below runs with update_cache=false, so this is the
+    # metadata they see.
+    - name: Cache the decoy repo metadata
+      command: apt-get update
+
+    - name: Read the candidate version for python3-apt
+      command: apt-cache policy python3-apt
+      register: decoy_policy
+      changed_when: false
+
+    - name: Confirm the decoy is the cached candidate for python3-apt
+      assert:
+        that:
+          - decoy_policy.stdout is search('Candidate:\s+' ~ (decoy_version | regex_escape))
+        fail_msg: >-
+          The local repo is not offering python3-apt {{ decoy_version }} as the candidate,
+          so this test would not exercise the regression. Got: {{ decoy_policy.stdout }}
+
+    # Remove the bindings while they are still importable, so the module calls
+    # under test run with no usable python3-apt.
+    - name: Remove the apt Python bindings
+      apt:
+        name: python3-apt
+        state: absent
+        purge: true
+
+    - name: Probe the interpreters the apt module respawns into
+      shell: |
+        for py in /usr/bin/python3 /usr/bin/python; do
+          if [ -x "$py" ] && "$py" -c 'import apt' 2>/dev/null; then
+            echo "importable: $py"
+          fi
+        done
+      register: binding_probe
+      changed_when: false
+
+    - name: Confirm no interpreter can import the apt bindings
+      assert:
+        that:
+          - binding_probe.stdout == ''
+        fail_msg: >-
+          The apt Python bindings are still importable, so this test would not
+          exercise the regression: {{ binding_probe.stdout }}
+
+    # The regression itself: removing python3-apt must not install python3-apt.
+    - name: Remove python3-apt with no importable bindings and no cache update
+      apt:
+        name: python3-apt
+        state: absent
+        update_cache: false
+      register: absent_plain
+      ignore_errors: true
+
+    - name: Remove python3-apt by qualified name with no importable bindings
+      apt:
+        name: "{{ item }}"
+        state: absent
+        update_cache: false
+      loop:
+        - python3-apt:all
+        - python3-apt:amd64
+        - python3-apt=99.0.0
+        - python3-apt:all=99.0.0
+        - python3-apt>=2.0
+        - [hello, python3-apt]
+      register: absent_qualified
+      ignore_errors: true
+
+    - name: Remove python3-apt in check mode with no importable bindings
+      apt:
+        name: python3-apt
+        state: absent
+        update_cache: false
+      register: absent_check_mode
+      check_mode: true
+      ignore_errors: true
+
+    - name: Remove python3-apt with auto-install already disabled
+      apt:
+        name: python3-apt
+        state: absent
+        update_cache: false
+        auto_install_module_deps: false
+      register: absent_no_autoinstall
+      ignore_errors: true
+
+    # Disabling auto-install must stay transaction-free for ordinary packages too.
+    - name: Install an unrelated package with auto-install disabled
+      apt:
+        name: hello
+        state: present
+        auto_install_module_deps: false
+      register: present_no_autoinstall
+      ignore_errors: true
+
+    - name: Look for the decoy marker
+      stat:
+        path: "{{ decoy_marker }}"
+      register: marker_stat
+
+    - name: Look for a downloaded copy of the decoy package
+      find:
+        paths:
+          - /var/cache/apt/archives
+          - /var/cache/apt/archives/partial
+        patterns: "python3-apt_{{ decoy_version }}_*"
+      register: downloaded_decoy
+
+    - name: Check whether python3-apt got installed
+      command: dpkg-query -W -f '${db:Status-Status} ${Version}' python3-apt
+      register: dpkg_status
+      failed_when: false
+      changed_when: false
+
+    - name: Verify no auto-install happened for any state=absent form
+      assert:
+        that:
+          - absent_plain is failed
+          - absent_plain.msg is contains("Refusing to auto-install python3-apt as it is slated to be removed.")
+          - absent_check_mode is failed
+          - absent_check_mode.msg is contains("Refusing to auto-install python3-apt as it is slated to be removed.")
+          - absent_no_autoinstall is failed
+          - absent_no_autoinstall.msg is contains("Refusing to auto-install python3-apt as it is slated to be removed.")
+          - absent_qualified.results | map(attribute='failed') | unique | list == [true]
+          - absent_qualified.results
+            | map(attribute='msg')
+            | select('contains', 'Refusing to auto-install python3-apt as it is slated to be removed.')
+            | list | length == absent_qualified.results | length
+
+    - name: Verify disabling auto-install is transaction-free
+      assert:
+        that:
+          - present_no_autoinstall is failed
+          - present_no_autoinstall.msg is contains("Could not import the python3-apt module")
+
+    - name: Verify the decoy was never downloaded or installed
+      assert:
+        that:
+          - not marker_stat.stat.exists
+          - downloaded_decoy.files | length == 0
+          - decoy_version not in dpkg_status.stdout
+          # 'not-installed' and 'config-files' are fine here, 'installed' is not
+          - dpkg_status.stdout is not match('installed')
+        fail_msg: >-
+          The apt module downloaded and/or installed python3-apt from the cached
+          repository metadata while handling a removal request.
+
+  always:
+    - name: Disable the decoy repo
+      deb822_repository:
+        name: "{{ decoy_repo_name }}"
+        state: absent
+
+    - name: Drop the cached decoy metadata
+      command: apt-get update
+      failed_when: false
+
+    - name: Restore the apt Python bindings
+      command: apt-get install -y python3-apt
+      failed_when: false
+
+    - name: Remove the decoy marker if it somehow landed
+      file:
+        path: "{{ decoy_marker }}"
+        state: absent

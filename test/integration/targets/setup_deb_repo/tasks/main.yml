@@ -11,6 +11,9 @@
   - set_fact:
       repodir: /tmp/repo/
 
+  # The module-deps suite is built but deliberately left out of the deb822
+  # sources below, so its packages are only visible to a test that enables the
+  # repository itself. See package_specs/module-deps/python3-apt-99.0.0.
   - name: Create repo dirs
     file:
       path: "{{ repodir }}/dists/{{ item }}/main/binary-all"
@@ -19,6 +22,7 @@
     loop:
       - stable
       - testing
+      - module-deps
 
   - name: Copy package specs to remote
     copy:
@@ -32,6 +36,7 @@
     loop:
       - stable
       - testing
+      - module-deps
 
   - name: Create repo Packages
     shell: dpkg-scanpackages --multiversion . /dev/null dists/{{ item }}/main/binary-all/ | gzip -9c > Packages.gz
@@ -40,6 +45,7 @@
     loop:
       - stable
       - testing
+      - module-deps
 
   - name: Create repo Release
     copy:
@@ -52,6 +58,7 @@
     loop:
       - [stable, {}]
       - [testing, {NotAutomatic: "yes", ButAutomaticUpgrades: "yes"}]
+      - [module-deps, {}]
 
   - name: Add local filesystem repository using deb822 format
     deb822_repository:

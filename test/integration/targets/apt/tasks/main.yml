@@ -18,6 +18,8 @@
 
   - import_tasks: 'apt_update.yml'
 
+  - import_tasks: 'apt-absent-module-deps.yml'
+
   - block:
       - import_tasks: 'repo.yml'
     always:
