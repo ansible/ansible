@@ -1,0 +1,2 @@
+bugfixes:
+  - ansible-galaxy - fail if an entry under ``collections`` in a requirements file has unsupported keys, instead of ignoring them (https://github.com/ansible/ansible/issues/83699).

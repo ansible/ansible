@@ -25,6 +25,7 @@ from io import BytesIO
 import json
 import os
 import pytest
+import re
 import shutil
 import stat
 import tarfile
@@ -1133,6 +1134,52 @@ def test_parse_requirements_without_mandatory_name_key(requirements_cli, require
 
     with pytest.raises(AnsibleError, match=expected):
         requirements_cli._parse_requirements_file(requirements_file)
+
+
+@pytest.mark.parametrize('requirements_file, unsupported_keys', [
+    ("""
+collections:
+- namespace.collection1
+- name: https://github.com/namespace/collection2
+  type: git
+  tag: v1.0.0
+""", 'tag'),
+    ("""
+collections:
+- name: namespace.collection1
+  version: 1.0.0
+- name: namespace.collection2
+  ref: main
+  1: one
+  branch: main
+""", '1, branch, ref'),
+], indirect=['requirements_file'])
+def test_parse_requirements_with_unsupported_collection_keys(requirements_cli, requirements_file, unsupported_keys):
+    expected = f"Entry 2 under 'collections' in the requirements file has unsupported keys: {unsupported_keys}."
+
+    with pytest.raises(AnsibleError, match=re.escape(expected)) as error:
+        requirements_cli._parse_requirements_file(requirements_file)
+
+    assert error.value._help_text == "Supported keys: name, signatures, source, type, version."
+
+
+@pytest.mark.parametrize('requirements_file', ["""
+collections:
+- name: namespace.collection
+  version: 1.0.0
+  source: https://galaxy-dev.ansible.com
+  type: galaxy
+  signatures:
+  - file:///signature.asc
+"""], indirect=True)
+def test_parse_requirements_with_all_supported_collection_keys(requirements_cli, requirements_file):
+    actual = requirements_cli._parse_requirements_file(requirements_file, validate_signature_options=False)
+
+    assert len(actual['collections']) == 1
+    collection = actual['collections'][0]
+    assert (collection.fqcn, collection.ver, collection.type) == ('namespace.collection', '1.0.0', 'galaxy')
+    assert collection.src.api_server == 'https://galaxy-dev.ansible.com'
+    assert collection.signature_sources == frozenset({'file:///signature.asc'})
 
 
 @pytest.mark.parametrize('requirements_file', [("""
