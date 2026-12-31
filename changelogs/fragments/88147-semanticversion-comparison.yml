@@ -1,0 +1,2 @@
+bugfixes:
+  - SemanticVersion - comparing with a value that is neither a string nor a SemanticVersion now returns ``False``/``True`` for equality/inequality and raises ``TypeError`` for ordering comparisons, instead of raising ``AttributeError`` (https://github.com/ansible/ansible/issues/88147).

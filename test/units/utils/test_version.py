@@ -332,3 +332,13 @@ def test_numeric():
     assert not _Numeric(2) <= _Numeric(1)  # pylint: disable=unneeded-not
     assert _Numeric(2) > _Numeric(1)
     assert _Numeric(2) >= _Numeric(1)
+
+
+def test_comparison_with_other_types():
+    assert SemanticVersion('1.0.0') is not None
+    assert SemanticVersion('1.0.0') != 1
+    assert None not in [SemanticVersion('1.0.0')]
+    with pytest.raises(TypeError):
+        SemanticVersion('1.0.0') < None
+    with pytest.raises(TypeError):
+        SemanticVersion('1.0.0') > 1
