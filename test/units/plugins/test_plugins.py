@@ -132,3 +132,31 @@ class TestErrors(unittest.TestCase):
 
         self.assertIn(os.path.join(fixture_path, 'import_fixture.py'), pl._module_cache)
         self.assertNotIn('/path/to/import_fixture.py', pl._module_cache)
+
+    @patch('ansible.plugins.loader.os.listdir')
+    @patch('ansible.plugins.loader.os.path.isfile', return_value=True)
+    @patch('ansible.plugins.loader.os.path.isdir', return_value=True)
+    @patch('ansible.plugins.loader.display.warning')
+    @patch.object(PluginLoader, '_get_paths_with_context')
+    def test_find_plugin_legacy_skips_unreadable_directory(
+        self, gp_mock, warn_mock, isdir_mock, isfile_mock, listdir_mock
+    ):
+        """An OSError from os.listdir must skip the directory instead of raising UnboundLocalError."""
+        unreadable = '/path/to/unreadable'
+        readable = '/path/to/readable'
+        gp_mock.return_value = [
+            MagicMock(path=unreadable, internal=False),
+            MagicMock(path=readable, internal=False),
+        ]
+        listdir_mock.side_effect = [
+            PermissionError(13, 'Permission denied', unreadable),
+            [b'my_plugin.py'],
+        ]
+
+        pl = PluginLoader('test', '', 'test', 'test_plugins')
+        ctx = pl.find_plugin_with_context('my_plugin')
+
+        self.assertTrue(ctx.resolved)
+        self.assertEqual(ctx.plugin_resolved_path, os.path.join(readable, 'my_plugin.py'))
+        warn_mock.assert_called_once()
+        self.assertIn('Error accessing plugin paths:', warn_mock.call_args[0][0])
