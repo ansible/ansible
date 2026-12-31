@@ -75,6 +75,25 @@ for test_strategy in linear free; do
   grep -qv 'Failed to end_batch' <<< "$out"
 done
 
+# test that a per host meta task is reported for each host, and one that applies to all hosts for none
+for test_strategy in linear free; do
+  out="$(ANSIBLE_SHOW_PER_HOST_START=1 ansible-playbook test_report.yml -i inventory.yml -e test_strategy=$test_strategy "$@")"
+
+  [ "$(grep -c "\[started TASK: meta (.*) on testhost\]" <<< "$out" )" -eq 3 ]
+  [ "$(grep -c "\[started TASK: meta (.*) on testhost2\]" <<< "$out" )" -eq 3 ]
+  [ "$(grep -c "ok: \[testhost\]" <<< "$out" )" -eq 3 ]
+  [ "$(grep -c "ok: \[testhost2\]" <<< "$out" )" -eq 4 ]
+  [ "$(grep -c "skipping: \[testhost\]" <<< "$out" )" -eq 1 ]
+  grep -q "RUNNING HANDLER \[reset the connection\]" <<< "$out"
+done
+
+# test that the linear strategy starts a meta task once, not once per host
+out="$(ansible-playbook test_report.yml -i inventory.yml -e test_strategy=linear "$@")"
+
+[ "$(grep -c "TASK \[flush handlers on all hosts\]" <<< "$out" )" -eq 1 ]
+[ "$(grep -c "RUNNING HANDLER \[reset the connection\]" <<< "$out" )" -eq 1 ]
+[ "$(grep -c "TASK \[end one host\]" <<< "$out" )" -eq 1 ]
+
 # test refresh
 ansible-playbook -i inventory_refresh.yml refresh.yml "$@"
 ansible-playbook -i inventory_refresh.yml refresh_preserve_dynamic.yml "$@"
@@ -87,4 +106,10 @@ for test_strategy in linear free; do
   out="$(ansible-playbook test_end_role.yml -i inventory.yml -e test_strategy=$test_strategy -e end_role_cond=1 -vv "$@")"
 
   grep -q "META: end_role conditional evaluated to False," <<< "$out"
+
+  out="$(ansible-playbook test_end_role.yml -i inventory.yml -e test_strategy=$test_strategy -e end_role_cond=2 -vv "$@")"
+
+  grep -q "META: ending role end_role_sample for testhost2" <<< "$out"
+  # the debug task of the role and end_role, nothing for the implicit tasks
+  [ "$(grep -c "ok: \[testhost\]" <<< "$out" )" -eq 2 ]
 done
