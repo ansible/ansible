@@ -2234,6 +2234,21 @@ VALIDATE_ACTION_GROUP_METADATA:
     - section: defaults
       key: validate_action_group_metadata
   type: bool
+VALIDATE_MODULE_ARGS:
+  name: Validate module arguments on the controller
+  description:
+    - When enabled, action plugins that have opted in will validate task arguments on the controller from module documentation.
+      The ``normal`` plugin that executes most modules does this by default.
+    - This reports documented conflicts and invalid option values without a round trip to the target,
+      but the documentation derived argument spec is only an approximation of the validation the module itself performs.
+  type: bool
+  default: True
+  env:
+    - name: ANSIBLE_VALIDATE_MODULE_ARGS
+  ini:
+    - section: defaults
+      key: validate_module_args
+  version_added: '2.23'
 VERBOSE_TO_STDERR:
   version_added: '2.8'
   description:

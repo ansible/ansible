@@ -25,6 +25,7 @@ class ActionModule(ActionBase):
 
     _supports_check_mode = True
     _supports_async = True
+    _validates_module_args = True
 
     def run(self, tmp=None, task_vars=None):
 

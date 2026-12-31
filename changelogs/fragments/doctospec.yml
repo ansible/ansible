@@ -1,0 +1,6 @@
+minor_changes:
+  - Added functions to convert module documentation into args_specs (aka doc2spec).
+  - Tech preview - expand module documentation to allow specifying parameter relations such as ``required_if``, ``mutually_exclusive``, ``required_together`` and ``required_by`` through a new ``restrictions`` section.
+  - Action plugins - added builtin facilities to use doc2spec to validate task options against a target module without having to build, copy and execute the module remotely.
+  - VALIDATE_MODULE_ARGS configuration - allow to toggle off action plugin module validation.
+    Action plugins opt in to the check by setting the new ``_validates_module_args`` class attribute, the ``normal`` action plugin does so.

@@ -112,6 +112,10 @@ def read_docstring(filename, verbose=True, ignore_errors=True):
         docstring = read_docstring_from_python_file(filename, verbose=verbose, ignore_errors=ignore_errors)
     elif not ignore_errors:
         raise AnsibleError("Unknown documentation format: %s" % to_native(filename))
+    else:
+        # implementations that cannot hold their own documentation, e.g. PowerShell modules,
+        # keep it in an adjacent file which the caller is responsible for locating
+        docstring = _init_doc_dict()
 
     if not docstring and not ignore_errors:
         raise AnsibleError("Unable to parse documentation for: %s" % to_native(filename))
