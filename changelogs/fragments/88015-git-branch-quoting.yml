@@ -1,0 +1,2 @@
+bugfixes:
+  - git - do not shell quote branch names that are passed to ``git`` as list arguments, so branches with characters such as parentheses work again (https://github.com/ansible/ansible/issues/88015).

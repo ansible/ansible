@@ -734,7 +734,7 @@ def get_remote_head(git_path, module, dest, version, remote, bare):
             cmd.extend(['-h', 'HEAD'])
         else:
             head_branch = get_head_branch(git_path, module, dest, remote, bare)
-            cmd.extend(['-h', '--', shlex.quote(f'refs/heads/{head_branch}')])
+            cmd.extend(['-h', '--', f'refs/heads/{head_branch}'])
     elif is_remote_branch(git_path, module, dest, remote, version):
         cmd.extend(['-h', f'refs/heads/{version}'])
     elif is_remote_tag(git_path, module, dest, remote, version):
@@ -1007,7 +1007,7 @@ def submodules_fetch(git_path, module, remote, track_submodules, dest):
             after = {}
             for submodule in begin:
                 branch = get_submodule_branch(git_path, module, dest, submodule)
-                version_ref = 'HEAD' if branch == 'HEAD' else shlex.quote(f'{remote}/{branch}')
+                version_ref = 'HEAD' if branch == 'HEAD' else f'{remote}/{branch}'
                 submodule_path = os.path.join(dest, submodule)
                 cmd = [git_path, 'rev-parse', version_ref]
                 (rc, out, err) = module.run_command(cmd, cwd=submodule_path)
@@ -1079,7 +1079,7 @@ def switch_version(git_path, module, dest, remote, version, verify_commit, depth
         (rc, out, err) = module.run_command([git_path, "checkout", "--force", branch], cwd=dest)
         if rc != 0:
             module.fail_json(msg=f"Failed to checkout branch {branch} HEAD", stdout=out, stderr=err, rc=rc)
-        cmd = [git_path, "reset", "--hard", shlex.quote("/".join([remote, branch]))]
+        cmd = [git_path, "reset", "--hard", "/".join([remote, branch])]
     else:
         # FIXME check for local_branch first, should have been fetched already
         if is_remote_branch(git_path, module, dest, remote, version):
