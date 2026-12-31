@@ -183,6 +183,20 @@
     - "result.state == 'file'"
     - "result.checksum == '505359f48c65b3904127cf62b912991d4da7ed6d'"
 
+- name: test assemble with remote_src=False and a delimiter that ends with a newline
+  assemble:
+    src: "./"
+    dest: "{{remote_tmp_dir}}/assembled_delimiter_newline"
+    remote_src: false
+    delimiter: "#--- delimiter ---#\n"
+  register: result
+
+- name: assert no extra newline was added after the delimiter
+  assert:
+    that:
+    - "result.state == 'file'"
+    - "result.checksum == '505359f48c65b3904127cf62b912991d4da7ed6d'"
+
 - name: test assemble with diff
   assemble:
     src: "./"

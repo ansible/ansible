@@ -1,0 +1,2 @@
+bugfixes:
+  - assemble - do not add an extra newline after a delimiter that already ends with one when ``remote_src`` is false.
