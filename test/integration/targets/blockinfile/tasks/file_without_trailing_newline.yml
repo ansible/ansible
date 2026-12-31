@@ -34,3 +34,39 @@
       - no_newline_test1 is changed
       - no_newline_test2 is not changed
       - no_newline_file.stat.checksum == 'dab16f864025e59125e74d1498ffb2bb048224e6'
+
+- name: Create file without trailing newline and without a block
+  copy:
+    content: '# File with no newline'
+    dest: "{{ remote_tmp_dir_test }}/no_newline_no_block.txt"
+
+- name: Remove a block which is not in the file
+  blockinfile:
+    path: "{{ remote_tmp_dir_test }}/no_newline_no_block.txt"
+    state: absent
+  register: no_newline_absent
+
+- name: Remove a block which is not in the file with an empty block
+  blockinfile:
+    path: "{{ remote_tmp_dir_test }}/no_newline_no_block.txt"
+    block: ""
+  register: no_newline_empty
+
+- name: Remove a block which is not in the file with an empty block and newlines around it
+  blockinfile:
+    path: "{{ remote_tmp_dir_test }}/no_newline_no_block.txt"
+    block: ""
+    prepend_newline: true
+    append_newline: true
+    insertbefore: "{{ item }}"
+  loop:
+    - BOF
+    - EOF
+  register: no_newline_empty_padded
+
+- name: Ensure a file without the block is not changed
+  assert:
+    that:
+      - no_newline_absent is not changed
+      - no_newline_empty is not changed
+      - no_newline_empty_padded is not changed
