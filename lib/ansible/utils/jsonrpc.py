@@ -7,9 +7,10 @@ import json
 import pickle
 import traceback
 
+from ansible.errors import AnsibleConnectionFailure
 from ansible.module_utils._internal import _no_six
 from ansible.module_utils.common.text.converters import to_text
-from ansible.module_utils.connection import ConnectionError
+from ansible.module_utils.connection import CONNECTION_FAILURE_CODE, ConnectionError
 from ansible.utils.display import Display
 from ansible.utils.vars import transform_to_native_types
 
@@ -50,6 +51,10 @@ class JsonRpcServer(object):
                     error = self.error(code=exc.code, message=to_text(exc))
                 except AttributeError:
                     error = self.internal_error(data=to_text(exc))
+                response = json.dumps(error)
+            except AnsibleConnectionFailure as exc:
+                display.vvv(traceback.format_exc())
+                error = self.connection_failure(data=to_text(exc, errors='surrogate_then_replace'))
                 response = json.dumps(error)
             except Exception as exc:
                 display.vvv(traceback.format_exc())
@@ -112,6 +117,10 @@ class JsonRpcServer(object):
 
     def internal_error(self, data=None):
         return self.error(-32603, 'Internal error', data)
+
+    # json-rpc server errors (-32099 .. -32000)
+    def connection_failure(self, data=None):
+        return self.error(CONNECTION_FAILURE_CODE, 'Connection failure', data)
 
 
 def __getattr__(importable_name):
