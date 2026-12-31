@@ -1,0 +1,2 @@
+bugfixes:
+  - file - do not warn in check mode when a numeric owner or group has no passwd or group entry, since a numeric ID is valid without one (https://github.com/ansible/ansible/issues/88128).
