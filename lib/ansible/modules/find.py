@@ -174,6 +174,15 @@ options:
         type: list
         elements: path
         version_added: "2.23"
+    single_filesystem:
+        description:
+            - If V(true), do not descend into directories on a different filesystem from the starting entry in O(paths), matching POSIX C(find -xdev).
+            - A mountpoint directory on another filesystem is still evaluated against filters and returned when matching, but its contents are not traversed.
+            - When combined with O(follow=true), symlinks pointing to directories on another filesystem are also not descended into.
+            - Takes effect only when O(recurse=true).
+        type: bool
+        default: false
+        version_added: "2.23"
 extends_documentation_fragment: [action_common_attributes, checksum_common]
 attributes:
     check_mode:
@@ -267,6 +276,15 @@ EXAMPLES = r"""
       - /proc
       - /sys
       - /dev
+
+- name: Recursively find world-writable directories under / without crossing filesystem boundaries
+  ansible.builtin.find:
+    paths: /
+    file_type: directory
+    mode: '0002'
+    exact_mode: false
+    recurse: true
+    single_filesystem: true
 """
 
 RETURN = r"""
@@ -524,6 +542,7 @@ def main():
             encoding=dict(type='str'),
             limit=dict(type='int'),
             prune=dict(type='list', elements='path'),
+            single_filesystem=dict(type='bool', default=False),
         ),
         supports_check_mode=True,
     )
@@ -593,6 +612,8 @@ def main():
                 module.warn(f"Skipping search path {npath!r} because it is also listed in prune.")
                 continue
 
+            root_device = os.stat(npath).st_dev if params['single_filesystem'] else None
+
             # Setting `topdown=True` to explicitly guarantee matches are made from the shallowest directory first
             for root, dirs, files in os.walk(npath, onerror=handle_walk_errors, followlinks=params['follow'], topdown=True):
                 if params['prune']:
@@ -600,7 +621,20 @@ def main():
                         d for d in dirs if os.path.abspath(os.path.join(root, d)) not in prune_paths
                     ]
                 looked = looked + len(files) + len(dirs)
-                for fsobj in (files + dirs):
+                entries = files + dirs
+                if params['single_filesystem'] and params['recurse']:
+                    stat_function = os.stat if params['follow'] else os.lstat
+                    kept_dirs = []
+                    for dirname in dirs:
+                        dirpath = os.path.join(root, dirname)
+                        try:
+                            if stat_function(dirpath).st_dev == root_device:
+                                kept_dirs.append(dirname)
+                        except OSError:
+                            # Do not descend when the device ID cannot be verified; per-entry lstat handles reporting
+                            continue
+                    dirs[:] = kept_dirs
+                for fsobj in entries:
                     fsname = os.path.normpath(os.path.join(root, fsobj))
                     if params['depth']:
                         wpath = npath.rstrip(os.path.sep) + os.path.sep
