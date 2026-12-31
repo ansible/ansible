@@ -66,7 +66,7 @@ class ActionModule(ActionBase):
                     tmp.write(delimiter)
                     # always make sure there's a newline after the
                     # delimiter, so lines don't run together
-                    if delimiter[-1] != b'\n':
+                    if not delimiter.endswith(b'\n'):
                         tmp.write(b'\n')
 
             tmp.write(fragment_content)
