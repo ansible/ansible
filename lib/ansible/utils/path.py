@@ -90,14 +90,17 @@ def makedirs_safe(path, mode=None):
 
 def basedir(source):
     """ returns directory for inventory or playbook """
-    source = to_bytes(source, errors='surrogate_or_strict')
-    dname = None
-    if os.path.isdir(source):
-        dname = source
-    elif source in [None, '', '.']:
+    if source is None:
         dname = os.getcwd()
-    elif os.path.isfile(source):
-        dname = os.path.dirname(source)
+    else:
+        source = to_bytes(source, errors='surrogate_or_strict')
+        dname = None
+        if os.path.isdir(source):
+            dname = source
+        elif source in (b'', b'.'):
+            dname = os.getcwd()
+        elif os.path.isfile(source):
+            dname = os.path.dirname(source)
 
     if dname:
         # don't follow symlinks for basedir, enables source reuse
