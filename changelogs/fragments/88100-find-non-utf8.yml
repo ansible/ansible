@@ -1,0 +1,3 @@
+bugfixes:
+  - find - Skip non-UTF-8 filenames and report escaped paths in ``skipped_paths`` so that strict UTF-8 validation succeeds
+    (https://github.com/ansible/ansible/issues/88100).

@@ -681,3 +681,7 @@
           - (homedir + '/wharevs.txt') in astest_list
       vars:
         homedir: "{{ test_user.home }}"
+
+- name: Test non-UTF-8 filenames
+  import_tasks: non_utf8.yml
+  when: ansible_facts.system != 'Darwin'
