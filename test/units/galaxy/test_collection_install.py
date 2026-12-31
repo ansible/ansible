@@ -144,7 +144,7 @@ def test_concrete_artifact_manager_scm_cmd(url, version, trailing_slash, monkeyp
         repo += '/'
 
     git_executable = get_bin_path('git')
-    clone_cmd = [git_executable, 'clone', repo, '']
+    clone_cmd = [git_executable, 'clone', '--', repo, '']
 
     assert mock_subprocess_check_call.call_args_list[0].args[0] == clone_cmd
     assert mock_subprocess_check_call.call_args_list[1].args[0] == (git_executable, '-c', 'advice.detachedHead=false', 'checkout', 'commitish')
@@ -175,7 +175,7 @@ def test_concrete_artifact_manager_scm_cmd_shallow(url, version, trailing_slash,
     if trailing_slash:
         repo += '/'
     git_executable = get_bin_path('git')
-    shallow_clone_cmd = [git_executable, 'clone', '--depth=1', repo, '']
+    shallow_clone_cmd = [git_executable, 'clone', '--depth=1', '--', repo, '']
 
     assert mock_subprocess_check_call.call_args_list[0].args[0] == shallow_clone_cmd
     assert mock_subprocess_check_call.call_args_list[1].args[0] == (git_executable, 'checkout', 'HEAD')
@@ -205,9 +205,10 @@ def test_concrete_artifact_manager_scm_cmd_validate_certs(ignore_certs_cli, igno
     assert mock_subprocess_check_call.call_count == 2
 
     git_executable = get_bin_path('git')
-    clone_cmd = [git_executable, 'clone', '--depth=1', url, '']
+    clone_cmd = [git_executable, 'clone', '--depth=1']
     if expected_ignore_certs:
         clone_cmd.extend(['-c', 'http.sslVerify=false'])
+    clone_cmd.extend(['--', url, ''])
 
     assert mock_subprocess_check_call.call_args_list[0].args[0] == clone_cmd
     assert mock_subprocess_check_call.call_args_list[1].args[0] == (git_executable, 'checkout', 'HEAD')

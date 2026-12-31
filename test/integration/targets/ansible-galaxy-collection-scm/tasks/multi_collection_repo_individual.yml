@@ -11,5 +11,25 @@
       - "'ansible_test.collection_1' not in installed_collections.stdout"
       - "'ansible_test.collection_2' in installed_collections.stdout"
 
+- name: Give the local Git repository a name starting with a dash
+  file:
+    src: '{{ test_repo_path }}'
+    dest: '{{ scm_path }}/-repo'
+    state: link
+
+- name: Install from a dash-prefixed relative path with additional Git options
+  command: 'ansible-galaxy collection install --ignore-certs --no-deps git+-repo#collection_1'
+  args:
+    chdir: '{{ scm_path }}'
+
+- name: Check the newly installed collection
+  stat:
+    path: '{{ install_path }}/ansible_test/collection_1/MANIFEST.json'
+  register: collection_manifest
+
+- assert:
+    that:
+      - collection_manifest.stat.exists
+
 - include_tasks: ./empty_installed_collections.yml
   when: cleanup
