@@ -35,13 +35,18 @@ DOCUMENTATION = """
         - The remote user is ignored, the user with which the ansible CLI was executed is used instead.
 """
 
+import contextlib
+import fcntl
 import functools
 import getpass
 import os
 import pty
 import selectors
 import shutil
+import signal
 import subprocess
+import termios
+import threading
 import time
 import typing as t
 
@@ -53,6 +58,52 @@ from ansible.utils.display import Display
 from ansible.utils.path import unfrackpath
 
 display = Display()
+
+
+def _set_controlling_tty() -> None:
+    """
+    Make the pty on stdin the controlling terminal, so that programs which read a password from /dev/tty use it.
+    Hangups are ignored, so background processes started by the command outlive it, as they did without a controlling terminal.
+    """
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
+@contextlib.contextmanager
+def _interrupt_terminal(pty_primary: int) -> t.Iterator[None]:
+    """
+    The child is not in the worker's process group, so pass SIGINT and SIGTERM on as a terminal interrupt.
+    A terminal interrupt also reaches processes running as another user.
+    """
+    previous: dict[int, t.Any] = {}
+
+    def interrupt(signum: int, frame: t.Any) -> None:
+        with contextlib.suppress(OSError):
+            os.write(pty_primary, b'\x03')
+
+        signal.signal(signum, previous[signum])
+        os.kill(os.getpid(), signum)
+
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    try:
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            previous[signum] = signal.signal(signum, interrupt)
+
+        yield
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+def _read_tty(fd: int) -> bytes:
+    """Read from the pty primary, treating a hangup (EIO on Linux) as end of stream."""
+    try:
+        return os.read(fd, 4096)
+    except OSError:
+        return b''
 
 
 class Connection(ConnectionBase):
@@ -106,13 +157,20 @@ class Connection(ConnectionBase):
 
         pty_primary = None
         stdin = subprocess.PIPE
-        if sudoable and self.become and self.become.expect_prompt() and not self.get_option('pipelining'):
+        popen_kwargs: dict[str, t.Any] = {}
+        new_session = False
+        if sudoable and self.become and self.become.expect_prompt() and (self.become.require_tty or not self.get_option('pipelining')):
             # Create a pty if sudoable for privilege escalation that needs it.
             # Falls back to using a standard pipe if this fails, which may
             # cause the command to fail in certain situations where we are escalating
             # privileges or the command otherwise needs a pty.
             try:
                 pty_primary, stdin = pty.openpty()
+                # only for plugins which ask for a terminal, others keep running in the worker's process group
+                # without session isolation the worker keeps the user's terminal, which the child must still inherit
+                if self.become.require_tty and C.config.get_config_value('WORKER_SESSION_ISOLATION'):
+                    new_session = True
+                    popen_kwargs.update(start_new_session=True, preexec_fn=_set_controlling_tty)
             except OSError as ex:
                 display.debug(f"Unable to open pty: {ex}")
 
@@ -124,6 +182,7 @@ class Connection(ConnectionBase):
             stdin=stdin,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            **popen_kwargs,
         )
 
         # if we created a pty, we can close the other half of the pty now, otherwise primary is stdin
@@ -132,11 +191,15 @@ class Connection(ConnectionBase):
 
         display.debug("done running command with Popen()")
 
-        become_stdout_bytes, become_stderr_bytes = self._ensure_become_success(p, pty_primary, sudoable)
+        with _interrupt_terminal(pty_primary) if new_session else contextlib.nullcontext():
+            become_stdout_bytes, become_stderr_bytes = self._ensure_become_success(p, pty_primary, sudoable, read_tty=new_session)
 
-        display.debug("getting output with communicate()")
-        stdout, stderr = p.communicate(in_data)
-        display.debug("done communicating")
+            display.debug("getting output with communicate()")
+            if new_session:
+                stdout, stderr = self._communicate_tty(p, pty_primary)
+            else:
+                stdout, stderr = p.communicate(in_data)
+            display.debug("done communicating")
 
         # preserve output from privilege escalation stage as `bytes`; it may contain actual output (eg `raw`) or error messages
         stdout = become_stdout_bytes + stdout
@@ -149,7 +212,59 @@ class Connection(ConnectionBase):
         display.debug("done with local.exec_command()")
         return p.returncode, stdout, stderr
 
-    def _ensure_become_success(self, p: subprocess.Popen, pty_primary: int, sudoable: bool) -> tuple[bytes, bytes]:
+    def is_pipelining_enabled(self, wrap_async: bool = False) -> bool:
+        # a password prompt on the terminal and a module on stdin do not mix, so do not pipeline for such plugins
+        if self.become and getattr(self.become, 'require_tty', False):
+            return False
+
+        return super().is_pipelining_enabled(wrap_async)
+
+    def _communicate_tty(self, p: subprocess.Popen, pty_primary: int) -> tuple[bytes, bytes]:
+        """
+        Like `communicate`, but also drain the pty, so a process writing to its controlling terminal cannot block.
+        Terminal data is discarded, since it may contain an echo of the become password.
+        Nothing can answer a question asked on the terminal, so end of file is queued for a silent read
+        and sent again for each unfinished line.
+        """
+        output = {p.stdout: bytearray(), p.stderr: bytearray()}
+
+        os.set_blocking(pty_primary, False)  # an unread end of file must never block
+
+        with contextlib.suppress(OSError):
+            os.write(pty_primary, b'\x04')
+
+        with selectors.DefaultSelector() as selector:
+            selector.register(p.stdout, selectors.EVENT_READ)
+            selector.register(p.stderr, selectors.EVENT_READ)
+            selector.register(pty_primary, selectors.EVENT_READ)
+            open_pipes = len(output)
+
+            while open_pipes or (p.poll() is None and selector.get_map()):
+                for key, event in selector.select(None if open_pipes else 0.1):
+                    if key.fileobj == pty_primary:
+                        if not (data := _read_tty(pty_primary)):
+                            selector.unregister(pty_primary)
+                        elif not data.endswith(b'\n'):
+                            with contextlib.suppress(OSError):
+                                os.write(pty_primary, b'\x04')
+
+                        continue
+
+                    obj = t.cast(t.BinaryIO, key.fileobj)
+
+                    if chunk := os.read(obj.fileno(), 65536):
+                        output[obj] += chunk
+                    else:
+                        selector.unregister(obj)
+                        open_pipes -= 1
+
+        p.wait()
+        p.stdout.close()
+        p.stderr.close()
+
+        return bytes(output[p.stdout]), bytes(output[p.stderr])
+
+    def _ensure_become_success(self, p: subprocess.Popen, pty_primary: int, sudoable: bool, read_tty: bool = False) -> tuple[bytes, bytes]:
         """
         Ensure that become succeeds, returning a tuple containing stdout captured after success and all stderr.
         Returns immediately if `self.become` or `sudoable` are False, or `build_become_command` was not called, without performing any additional checks.
@@ -160,6 +275,8 @@ class Connection(ConnectionBase):
         start_seconds = time.monotonic()
         become_stdout = bytearray()
         become_stderr = bytearray()
+        become_tty = bytearray()  # only used to detect the prompt, never returned or reported
+        last_tty_prompt_offset = 0
         last_stdout_prompt_offset = 0
         last_stderr_prompt_offset = 0
 
@@ -195,19 +312,25 @@ class Connection(ConnectionBase):
             selector.register(p.stdout, selectors.EVENT_READ, 'stdout')
             selector.register(p.stderr, selectors.EVENT_READ, 'stderr')
 
+            if read_tty:
+                selector.register(pty_primary, selectors.EVENT_READ, 'tty')
+
             while not self.become.check_success(become_stdout):
                 if not selector.get_map():  # we only reach end of stream after all descriptors are EOF
                     raise AnsibleError(become_error_msg('Premature end of stream'))
 
                 if expect_password_prompt and (
                     self.become.check_password_prompt(bytes(become_stdout[last_stdout_prompt_offset:])) or
-                    self.become.check_password_prompt(bytes(become_stderr[last_stderr_prompt_offset:]))
+                    self.become.check_password_prompt(bytes(become_stderr[last_stderr_prompt_offset:])) or
+                    # doas starts its prompt with a carriage return, so check the terminal output line by line, as ssh does
+                    any(self.become.check_password_prompt(line) for line in bytes(become_tty[last_tty_prompt_offset:]).splitlines())
                 ):
                     if sent_password:
                         raise AnsibleError(become_error_msg('Duplicate become password prompt encountered'))
 
                     last_stdout_prompt_offset = len(become_stdout)
                     last_stderr_prompt_offset = len(become_stderr)
+                    last_tty_prompt_offset = len(become_tty)
 
                     password_to_send = to_bytes(self.become.get_option('become_pass') or '') + b'\n'
 
@@ -228,6 +351,14 @@ class Connection(ConnectionBase):
 
                 # read all content (non-blocking) from streams that signaled available input and append to the associated buffer
                 for key, event in events:
+                    if key.data == 'tty':
+                        if tty_chunk := _read_tty(pty_primary):
+                            become_tty += tty_chunk
+                        else:
+                            selector.unregister(pty_primary)
+
+                        continue
+
                     obj = t.cast(t.BinaryIO, key.fileobj)
 
                     if chunk := obj.read():

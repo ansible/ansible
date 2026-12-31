@@ -1,0 +1,2 @@
+bugfixes:
+  - local connection - when a become plugin sets ``require_tty``, make the pty the controlling terminal of the child process and read it for the password prompt, so plugins for programs which prompt on ``/dev/tty``, such as ``doas``, can work (https://github.com/ansible/ansible/issues/82337).
