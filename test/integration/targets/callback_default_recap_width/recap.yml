@@ -1,0 +1,14 @@
+# Give each host a different recap color (ok, changed, failed) so the
+# escape codes around each host name have different lengths.
+- hosts: recap
+  gather_facts: false
+  tasks:
+    - name: changed on one host
+      debug:
+        msg: changed
+      changed_when: inventory_hostname == 'ext-korcsmaros-slk'
+
+    - name: fail on one host
+      fail:
+        msg: failed
+      when: inventory_hostname == 'short'

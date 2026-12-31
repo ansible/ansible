@@ -100,12 +100,40 @@ def colorize(lead, num, color):
     return s
 
 
-def hostcolor(host, stats, color=True):
-    if ANSIBLE_COLOR and color:
+def text_width(text):
+    """Number of terminal columns ``text`` takes up (wide CJK characters count as 2).
+
+    Falls back to ``len()`` when the locale cannot measure the text.
+    """
+    # Lazy import: display.py imports stringc from this module.
+    from ansible.utils.display import get_text_width
+
+    try:
+        return get_text_width(text)
+    except EnvironmentError:
+        return len(text)
+
+
+def bounded_stringc(text, width, color=None):
+    """``text`` in ``color``, padded with uncolored spaces to ``width`` terminal columns.
+
+    Padding is measured in display columns and ignores the color escape codes, so
+    fields line up whatever the color and whether color is on or off.
+    Text wider than ``width`` is returned whole, without padding; it is never cut.
+    """
+    padding = u' ' * max(0, width - text_width(text))
+    if color is not None:
+        text = stringc(text, color)
+    return text + padding
+
+
+def hostcolor(host, stats, color=True, width=26):
+    host_color = None
+    if color:
         if stats['failures'] != 0 or stats['unreachable'] != 0:
-            return u"%-37s" % stringc(host, C.COLOR_ERROR)
+            host_color = C.COLOR_ERROR
         elif stats['changed'] != 0:
-            return u"%-37s" % stringc(host, C.COLOR_CHANGED)
+            host_color = C.COLOR_CHANGED
         else:
-            return u"%-37s" % stringc(host, C.COLOR_OK)
-    return u"%-26s" % host
+            host_color = C.COLOR_OK
+    return bounded_stringc(host, width, host_color)
