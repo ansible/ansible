@@ -339,7 +339,7 @@ def rand(environment, end, start=None, step=None, seed=None):
 def randomize_list(mylist, seed=None):
     try:
         mylist = list(mylist)
-        if seed:
+        if seed is not None:
             r = Random(seed)
             r.shuffle(mylist)
         else:
