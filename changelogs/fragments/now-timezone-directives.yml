@@ -1,0 +1,3 @@
+bugfixes:
+  - templating - the ``now()`` Jinja global applies ``fmt`` to a timezone-aware value,
+    so the ``%z``, ``%Z`` and ``%:z`` directives are no longer rendered as empty strings.

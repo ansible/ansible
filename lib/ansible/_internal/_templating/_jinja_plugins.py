@@ -296,15 +296,15 @@ def _invoke_lookup(*, plugin_name: str, lookup_terms: list, lookup_kwargs: dict[
 
 def _now(utc=False, fmt=None):
     """Jinja2 global function (now) to return current datetime, potentially formatted via strftime."""
-    if utc:
-        now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-    else:
-        now = datetime.datetime.now()
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    if not utc:
+        now = now.astimezone()
 
     if fmt:
         return now.strftime(fmt)
 
-    return now
+    return now.replace(tzinfo=None)
 
 
 def _jinja_const_template_warning(value: object, is_conditional: bool) -> None:
