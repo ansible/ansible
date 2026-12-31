@@ -25,7 +25,7 @@ import pytest
 
 import unittest
 from unittest.mock import patch, MagicMock, PropertyMock
-from ansible.errors import AnsibleError, AnsibleConnectionFailure, AnsibleFileNotFound
+from ansible.errors import AnsibleError, AnsibleAuthenticationFailure, AnsibleConnectionFailure, AnsibleFileNotFound
 import shlex
 from ansible.module_utils.common.text.converters import to_bytes
 from ansible.playbook.play_context import PlayContext
@@ -547,6 +547,34 @@ class TestSSHConnectionRetries(object):
         self.mock_popen.side_effect = [Exception('bad')] * 10
         pytest.raises(Exception, self.conn.exec_command, 'ssh', 'some data')
         assert self.mock_popen.call_count == 10
+
+    def _incorrect_become_password_examine_output(self, source, state, b_chunk, sudoable):
+        if state == 'awaiting_prompt':
+            self.conn._flags['become_prompt'] = True
+        else:
+            self.conn._flags['become_error'] = True
+        return (b'', b'')
+
+    def test_incorrect_become_password_not_retried(self, monkeypatch):
+        self.conn.set_option('host_key_checking', False)
+        self.conn.set_option('reconnection_retries', 9)
+
+        monkeypatch.setattr('time.sleep', lambda x: None)
+
+        self.pc.prompt = b'Password:'
+        self.conn.become.prompt = b'Password:'
+        self.conn._examine_output.side_effect = self._incorrect_become_password_examine_output
+        self.mock_popen_res.stdout.read.side_effect = [b"Password:", b"Sorry, try again."]
+        self.mock_popen_res.stderr.read.side_effect = [b""]
+        self.mock_selector.select.side_effect = [
+            [(SelectorKey(self.mock_popen_res.stdout, 1001, [EVENT_READ], None), EVENT_READ)],
+            [(SelectorKey(self.mock_popen_res.stdout, 1001, [EVENT_READ], None), EVENT_READ)],
+        ]
+        self.mock_selector.get_map.side_effect = lambda: True
+
+        with pytest.raises(AnsibleAuthenticationFailure, match='Incorrect sudo password'):
+            self.conn._run([b'ssh'], b'this is input data', sudoable=True)
+        assert self.mock_popen.call_count == 1
 
     def test_put_file_retries(self, monkeypatch):
         self.conn.set_option('host_key_checking', False)
