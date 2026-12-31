@@ -1819,8 +1819,9 @@ NETWORK_GROUP_MODULES:
 INJECT_FACTS_AS_VARS:
   default: True
   description:
-    - Facts are available inside the `ansible_facts` variable, this setting also pushes them as their own vars in the main namespace.
-    - Unlike inside the `ansible_facts` dictionary where the prefix `ansible_` is removed from fact names, these will have the exact names that are returned by the module.
+    - Facts are available inside the ``ansible_facts`` variable, this setting also pushes them as their own vars in the main namespace.
+    - Unlike inside the ``ansible_facts`` dictionary, where an ``ansible_`` prefix is removed if present,
+      top-level variables keep the exact names returned by the module (Ansible does not add an ``ansible_`` prefix).
   env: [{name: ANSIBLE_INJECT_FACT_VARS}]
   ini:
   - {key: inject_facts_as_vars, section: defaults}
