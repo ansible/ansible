@@ -67,6 +67,42 @@ _ALIASES_MSG = (
 _PLUGIN_FILTERS = defaultdict(frozenset)  # type: t.DefaultDict[str, frozenset]
 display = Display()
 
+# Module-level hook that forked workers use to report plugins loaded
+# The main process does not set a notifier, so loading there causes no recursion.
+_plugin_load_notifier: t.Callable[[str, str, str, list[str] | None], None] | None = None
+
+
+def set_plugin_load_notifier(notifier: t.Callable[[str, str, str, list[str] | None], None] | None) -> None:
+    global _plugin_load_notifier
+    _plugin_load_notifier = notifier
+
+
+def _notify_plugin_loaded(plugin_type: str, name: str, path: str, collection_list: list[str] | None) -> None:
+    """Invoke the plugin-load notifier, if any is set, debug-logging (but not raising on) notifier failures."""
+    if _plugin_load_notifier is None or not plugin_type:
+        # plugins without a class name (modules, module_utils) are not supported
+        return
+
+    try:
+        _plugin_load_notifier(plugin_type, name, path, collection_list)
+    except Exception as e:
+        display.debug(f'Failed to report plugin load of {plugin_type} ({name}) to the main process: {e}')
+
+
+def load_plugin(plugin_type: str, name: str, collection_list: list[str] | None = None) -> None:
+    """
+    Load the plugin in this process, to inherit in all children forked from it afterwards.
+    Workers report their loads through the plugin-load notifier
+    """
+    for _, loader in get_all_plugin_loaders():
+        if loader.class_name and get_plugin_class(loader.class_name) == plugin_type:
+            result = loader.get_with_context(name, class_only=True, collection_list=collection_list)
+            if not result.plugin_load_context.resolved:
+                # this should only happen if loadable plugins are modified mid run
+                display.warning(f"Unable to load plugin {name!r} (type {plugin_type}) reported as loaded in a worker: resolution failed in the main process")
+            return
+
+
 get_with_context_result = namedtuple('get_with_context_result', ['object', 'plugin_load_context'])
 
 
@@ -1075,6 +1111,7 @@ class PluginLoader:
         if path not in self._module_cache:
             self._module_cache[path] = self._load_module_source(python_module_name=plugin_load_context._python_module_name, path=path)
             found_in_cache = False
+            _notify_plugin_loaded(get_plugin_class(self.class_name), name, path, collection_list)
 
         self._load_config_defs(resolved_type_name, self._module_cache[path], path)
 
@@ -1240,6 +1277,7 @@ class PluginLoader:
 
                 self._module_cache[path] = module
                 found_in_cache = False
+                _notify_plugin_loaded(get_plugin_class(self.class_name), basename, path, None)
             else:
                 module = self._module_cache[path]
 
