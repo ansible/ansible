@@ -153,6 +153,17 @@ class TestLoadListOfTasks(unittest.TestCase, MixinForMocks):
         self.assertIsInstance(block.always, list)
         self.assertEqual(len(block.always), 0)
 
+    def test_rescue_always_without_block(self):
+        for keyword in ('rescue', 'always'):
+            with self.subTest(keyword=keyword):
+                self.assertRaisesRegex(errors.AnsibleParserError,
+                                       f"'{keyword}' keyword cannot be used without 'block'",
+                                       helpers.load_list_of_tasks,
+                                       [{keyword: [{'debug': {'msg': 'x'}}]}],
+                                       play=self.mock_play,
+                                       variable_manager=self.mock_variable_manager,
+                                       loader=self.fake_loader)
+
     def test_block_use_handlers(self):
         ds = [{'block': True}]
         self.assertRaisesRegex(errors.AnsibleParserError,
