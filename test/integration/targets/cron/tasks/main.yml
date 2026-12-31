@@ -424,3 +424,139 @@
       cron:
         name: test bad executable cron task
         state: absent
+        
+# BusyBox does not have /etc/cron.d
+- name: Manage an environment variable in a cron_file without a user (#83682)
+  when: ansible_facts["distribution"] != "Alpine"
+  block:
+  - name: Check cron env file does not exist
+    stat:
+      path: /etc/cron.d/cron_env_no_user
+    register: cron_env_file_stats
+
+  - assert:
+      that: not cron_env_file_stats.stat.exists
+
+  - name: Add env var to cron_file without user (check mode)
+    cron:
+      name: FOO
+      env: yes
+      value: bar
+      cron_file: cron_env_no_user
+    check_mode: yes
+    register: add_env_no_user_check
+
+  - name: Check mode reports changed but does not create the file
+    stat:
+      path: /etc/cron.d/cron_env_no_user
+    register: cron_env_file_stats
+
+  - assert:
+      that:
+        - add_env_no_user_check is changed
+        - not cron_env_file_stats.stat.exists
+
+  - name: Add env var to cron_file without user
+    cron:
+      name: FOO
+      env: yes
+      value: bar
+      cron_file: cron_env_no_user
+    register: add_env_no_user
+
+  - name: Read cron env file
+    slurp:
+      src: /etc/cron.d/cron_env_no_user
+    register: cron_env_file
+
+  - assert:
+      that:
+        - add_env_no_user is changed
+        - (cron_env_file.content | b64decode) == 'FOO="bar"\n'
+
+  - name: Add same env var again without user (idempotence)
+    cron:
+      name: FOO
+      env: yes
+      value: bar
+      cron_file: cron_env_no_user
+    register: add_env_no_user_again
+
+  - assert:
+      that: add_env_no_user_again is not changed
+
+  - name: Update env var in cron_file without user
+    cron:
+      name: FOO
+      env: yes
+      value: baz
+      cron_file: cron_env_no_user
+    register: update_env_no_user
+
+  - name: Read updated cron env file
+    slurp:
+      src: /etc/cron.d/cron_env_no_user
+    register: cron_env_file
+
+  - assert:
+      that:
+        - update_env_no_user is changed
+        - (cron_env_file.content | b64decode) == 'FOO="baz"\n'
+
+  - name: Adding a job to a cron_file without user still fails
+    cron:
+      name: job without user
+      job: 'ls'
+      cron_file: cron_env_no_user
+    ignore_errors: yes
+    register: add_job_no_user
+
+  - assert:
+      that:
+        - add_job_no_user is failed
+        - add_job_no_user.msg == 'To use cron_file=... parameter you must specify user=... as well'
+
+  - name: Add a job with a user to the same cron_file
+    cron:
+      name: job with user
+      job: 'ls'
+      user: root
+      cron_file: cron_env_no_user
+    register: add_job_with_user
+
+  - name: Read cron file with env var and job
+    slurp:
+      src: /etc/cron.d/cron_env_no_user
+    register: cron_env_file
+
+  - assert:
+      that:
+        - add_job_with_user is changed
+        - "'FOO=\"baz\"' in (cron_env_file.content | b64decode)"
+        - "'root ls' in (cron_env_file.content | b64decode)"
+
+  - name: Remove job from cron_file
+    cron:
+      name: job with user
+      state: absent
+      cron_file: cron_env_no_user
+    register: remove_job
+
+  - assert:
+      that: remove_job is changed
+
+  - name: Remove env var from cron_file without user
+    cron:
+      name: FOO
+      env: yes
+      state: absent
+      cron_file: cron_env_no_user
+    register: remove_env_no_user
+
+  - assert:
+      that: remove_env_no_user is changed
+  always:
+  - name: Clean up cron env file
+    file:
+      path: /etc/cron.d/cron_env_no_user
+      state: absent
