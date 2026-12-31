@@ -17,7 +17,7 @@
 
 from __future__ import annotations
 
-import typing as t
+import typing as _t
 
 from ansible import constants as C
 from ansible.module_utils.common.sentinel import Sentinel
@@ -45,6 +45,9 @@ from ansible.utils.collection_loader import AnsibleCollectionConfig
 from ansible.utils.display import Display
 
 from ansible.utils.vars import validate_variable_name
+
+if _t.TYPE_CHECKING:
+    from ansible.vars.manager import V
 
 __all__ = ['Task']
 
@@ -76,8 +79,8 @@ class Task(Base, Conditional, Taggable, CollectionSearch, Notifiable, Delegatabl
     # inheritance is only triggered if the 'current value' is Sentinel,
     # default can be set at play/top level object and inheritance will take it's course.
 
-    args = t.cast(dict, NonInheritableFieldAttribute(isa='dict', default=dict))
-    action = t.cast(str, NonInheritableFieldAttribute(isa='string'))
+    args = _t.cast(dict, NonInheritableFieldAttribute(isa='dict', default=dict))
+    action = _t.cast(str, NonInheritableFieldAttribute(isa='string'))
 
     async_val = NonInheritableFieldAttribute(isa='int', default=0, alias='async')
     changed_when = NonInheritableFieldAttribute(isa='list', default=list)
@@ -175,11 +178,11 @@ class Task(Base, Conditional, Taggable, CollectionSearch, Notifiable, Delegatabl
         task = Task(block=block, role=role, task_include=task_include)
         return task.load_data(data, variable_manager=variable_manager, loader=loader)
 
-    def _post_validate_module_defaults(self, attr: str, value: t.Any, templar: TemplateEngine) -> t.Any:
+    def _post_validate_module_defaults(self, attr: str, value: _t.Any, templar: TemplateEngine) -> _t.Any:
         """Override module_defaults post validation to disable templating, which is handled by args post validation."""
         return value
 
-    def _post_validate_args(self, attr: str, value: t.Any, templar: TemplateEngine) -> dict[str, t.Any]:
+    def _post_validate_args(self, attr: str, value: _t.Any, templar: TemplateEngine) -> dict[str, _t.Any]:
         try:
             self.action = templar.template(self.action)
         except AnsibleValueOmittedError:
@@ -592,7 +595,7 @@ class Task(Base, Conditional, Taggable, CollectionSearch, Notifiable, Delegatabl
     def _resolve_conditional(
         self,
         conditional: list[str | bool],
-        variables: dict[str, t.Any],
+        variables: V,
     ) -> bool:
         """Loops through the conditionals set on this object, returning False if any of them evaluate as such."""
 
@@ -601,7 +604,7 @@ class Task(Base, Conditional, Taggable, CollectionSearch, Notifiable, Delegatabl
     def _resolve_conditional_with_item(
         self,
         conditional: list[str | bool],
-        variables: dict[str, t.Any],
+        variables: V,
     ) -> tuple[bool, object]:
         """Loops through the conditionals set on this object, returning False if any of them evaluate as such, as well as the condition that was False."""
 
