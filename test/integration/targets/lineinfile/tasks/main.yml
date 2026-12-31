@@ -1574,3 +1574,6 @@
 - name: Integration test for issue 72929
   import_tasks: acls.yml
   when: ansible_system == 'Linux'
+
+- name: Test that line endings are preserved
+  import_tasks: preserve_line_endings.yml

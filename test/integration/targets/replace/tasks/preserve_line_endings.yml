@@ -1,0 +1,50 @@
+- name: Create files with CRLF line endings
+  copy:
+    dest: "{{ remote_tmp_dir_test }}/{{ item }}"
+    content: "alpha=1\r\nbeta=2\r\ngamma=3\r\n"
+  loop:
+    - crlf.txt
+    - crlf_to_lf.txt
+
+- name: Replace part of a line
+  replace:
+    path: "{{ remote_tmp_dir_test }}/crlf.txt"
+    regexp: beta=2
+    replace: beta=20
+  register: replaced
+
+- name: Read the file after replacing part of a line
+  slurp:
+    src: "{{ remote_tmp_dir_test }}/crlf.txt"
+  register: after_replace
+
+- name: Convert CRLF line endings to LF
+  replace:
+    path: "{{ remote_tmp_dir_test }}/crlf_to_lf.txt"
+    regexp: '\r\n'
+    replace: '\n'
+  register: converted
+
+- name: Convert CRLF line endings to LF again
+  replace:
+    path: "{{ remote_tmp_dir_test }}/crlf_to_lf.txt"
+    regexp: '\r\n'
+    replace: '\n'
+  register: converted_again
+
+- name: Read the file after converting the line endings
+  slurp:
+    src: "{{ remote_tmp_dir_test }}/crlf_to_lf.txt"
+  register: after_convert
+
+- name: Assert that line endings were only changed when requested
+  assert:
+    that:
+      - replaced is changed
+      - after_replace.content | b64decode == expected_after_replace
+      - converted is changed
+      - converted_again is not changed
+      - after_convert.content | b64decode == expected_after_convert
+  vars:
+    expected_after_replace: "alpha=1\r\nbeta=20\r\ngamma=3\r\n"
+    expected_after_convert: "alpha=1\nbeta=2\ngamma=3\n"

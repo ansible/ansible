@@ -254,7 +254,8 @@ def main():
         module.fail_json(rc=257, msg='Path %s does not exist !' % path)
     else:
         try:
-            with open(path, 'r', encoding=encoding) as f:
+            # newline param set to preserve newline sequences read from file
+            with open(path, 'r', encoding=encoding, newline='') as f:
                 contents = f.read()
         except OSError as ex:
             raise Exception(f"Unable to read the contents of {path!r}.") from ex
