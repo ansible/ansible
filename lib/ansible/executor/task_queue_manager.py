@@ -312,6 +312,10 @@ class TaskQueueManager:
 
         # add enabled callbacks that refer to collections, which might not appear in normal listing
         for c in C.CALLBACKS_ENABLED:
+            # Empty env/ini values become ['']; warn and skip them so plugin loading does not raise.
+            if not c:
+                display.warning("Skipping empty callback plugin name.")
+                continue
             # load all, as collection ones might be using short/redirected names and not a fqcn
             plugin = callback_loader.get(c, class_only=True)
 
