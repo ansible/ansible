@@ -131,9 +131,11 @@ class _AnsibleTraversableResources(TraversableResources):
     def _get_package(self, package):
         try:
             # spec
-            return package.__parent__
+            return package.parent
         except AttributeError:
             # module
+            if package.__spec__ is not None:
+                return package.__spec__.parent
             return package.__package__
 
     def _get_path(self, package):
@@ -159,8 +161,9 @@ class _AnsibleTraversableResources(TraversableResources):
         if self._is_ansible_ns_package(package):
             # Short circuit our loaders
             return
-        if self._get_package(package) != package.__name__:
-            raise TypeError('%r is not a package' % package.__name__)
+        name = self._get_name(package)
+        if self._get_package(package) != name:
+            raise TypeError('%r is not a package' % name)
 
     def files(self):
         package = self._package
@@ -534,8 +537,10 @@ class _AnsibleCollectionPkgLoaderBase:
         return _AnsibleTraversableResources(fullname, self)
 
     def exec_module(self, module):
-        # short-circuit redirect; avoid reinitializing existing modules
+        # short-circuit redirect; replace the newly created module in sys.modules with the
+        # already-imported target so importlib does not overwrite the target's __spec__
         if self._redirect_module:
+            sys.modules[module.__spec__.name] = self._redirect_module
             return
 
         # execute the module's code in its namespace
@@ -544,11 +549,7 @@ class _AnsibleCollectionPkgLoaderBase:
             exec(code_obj, module.__dict__)
 
     def create_module(self, spec):
-        # short-circuit redirect; we've already imported the redirected module, so just alias it and return it
-        if self._redirect_module:
-            return self._redirect_module
-        else:
-            return None
+        return None
 
     def load_module(self, fullname):
         # short-circuit redirect; we've already imported the redirected module, so just alias it and return it
@@ -556,13 +557,22 @@ class _AnsibleCollectionPkgLoaderBase:
             sys.modules[self._fullname] = self._redirect_module
             return self._redirect_module
 
+        spec = spec_from_loader(fullname, self)
+        if spec is not None:
+            spec.submodule_search_locations = self._subpackage_search_paths
+
         # we're actually loading a module/package
-        module_attrs = dict(__loader__=self, __file__=self.get_filename(fullname), __package__=self._parent_package_name)  # sane default for non-packages
+        module_attrs = dict(__spec__=spec, __file__=self.get_filename(fullname))
+
+        if sys.version_info < (3, 14):
+            module_attrs['__loader__'] = self
+            module_attrs['__package__'] = self._parent_package_name  # sane default for non-packages
 
         # eg, I am a package
         if self._subpackage_search_paths is not None:  # empty is legal
             module_attrs['__path__'] = self._subpackage_search_paths
-            module_attrs['__package__'] = fullname  # per PEP366
+            if sys.version_info < (3, 14):
+                module_attrs['__package__'] = fullname  # per PEP366
 
         with self._new_or_existing_module(fullname, **module_attrs) as module:
             # execute the module's code in its namespace

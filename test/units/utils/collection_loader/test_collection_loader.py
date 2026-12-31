@@ -195,7 +195,17 @@ def test_root_loader():
         assert module.__path__ == [p for p in extend_paths(paths, name) if os.path.isdir(p)]
         # even if the dir exists somewhere, this loader doesn't support get_data, so make __file__ a non-file
         assert module.__file__ == '<ansible_synthetic_collection_package>'
-        assert module.__package__ == name
+        assert module.__spec__ is not None
+        assert module.__spec__.name == name
+        assert module.__spec__.parent == name
+        assert isinstance(module.__spec__.loader, _AnsibleCollectionRootPkgLoader)
+        assert module.__spec__.submodule_search_locations == module.__path__
+        if sys.version_info < (3, 14):
+            assert module.__package__ == name
+            assert isinstance(module.__loader__, _AnsibleCollectionRootPkgLoader)
+        else:
+            assert module.__package__ is None
+            assert module.__loader__ is None
         assert sys.modules.get(name) == module
 
 
@@ -219,9 +229,18 @@ def test_nspkg_loader_load_module():
         assert repr(loader).startswith('_AnsibleCollectionNSPkgLoader(path=')
         module = loader.load_module(name)
         assert module.__name__ == name
-        assert isinstance(module.__loader__, _AnsibleCollectionNSPkgLoader)
+        assert module.__spec__ is not None
+        assert module.__spec__.name == name
+        assert module.__spec__.parent == name
+        assert isinstance(module.__spec__.loader, _AnsibleCollectionNSPkgLoader)
         assert module.__path__ == existing_child_paths
-        assert module.__package__ == name
+        assert module.__spec__.submodule_search_locations == existing_child_paths
+        if sys.version_info < (3, 14):
+            assert isinstance(module.__loader__, _AnsibleCollectionNSPkgLoader)
+            assert module.__package__ == name
+        else:
+            assert module.__loader__ is None
+            assert module.__package__ is None
         assert module.__file__ == '<ansible_synthetic_collection_package>'
         assert sys.modules.get(name) == module
 
@@ -248,13 +267,22 @@ def test_collpkg_loader_load_module():
             assert repr(loader).startswith('_AnsibleCollectionPkgLoader(path=')
             module = loader.load_module(name)
             assert module.__name__ == name
-            assert isinstance(module.__loader__, _AnsibleCollectionPkgLoader)
+            assert module.__spec__ is not None
+            assert module.__spec__.name == name
+            assert module.__spec__.parent == name
+            assert isinstance(module.__spec__.loader, _AnsibleCollectionPkgLoader)
             if is_builtin:
                 assert module.__path__ == []
             else:
                 assert module.__path__ == [existing_child_paths[0]]
+            assert module.__spec__.submodule_search_locations == module.__path__
 
-            assert module.__package__ == name
+            if sys.version_info < (3, 14):
+                assert isinstance(module.__loader__, _AnsibleCollectionPkgLoader)
+                assert module.__package__ == name
+            else:
+                assert module.__loader__ is None
+                assert module.__package__ is None
             if is_builtin:
                 assert module.__file__ == '<ansible_synthetic_collection_package>'
             else:
@@ -628,12 +656,12 @@ def test_empty_vs_no_code():
     from ansible_collections.testns.testcoll.plugins import module_utils  # real package with empty code file
 
     # ensure synthetic packages have no code object at all (prevent bogus coverage entries)
-    assert testcoll.__loader__.get_source(testcoll.__name__) is None
-    assert testcoll.__loader__.get_code(testcoll.__name__) is None
+    assert testcoll.__spec__.loader.get_source(testcoll.__name__) is None
+    assert testcoll.__spec__.loader.get_code(testcoll.__name__) is None
 
     # ensure empty package inits do have a code object
-    assert module_utils.__loader__.get_source(module_utils.__name__) == b''
-    assert module_utils.__loader__.get_code(module_utils.__name__) is not None
+    assert module_utils.__spec__.loader.get_source(module_utils.__name__) == b''
+    assert module_utils.__spec__.loader.get_code(module_utils.__name__) is not None
 
 
 def test_finder_playbook_paths():
@@ -882,6 +910,94 @@ def test_importlib_resources():
     assert {p.name for p in module_utils.glob('*.py')} == {'__init__.py', 'my_other_util.py', 'my_util.py'}
     nestcoll_mu_init = first_path / 'ansible_collections' / 'testns' / 'testcoll' / 'plugins' / 'module_utils' / '__init__.py'
     assert next(module_utils.glob('__init__.py')) == nestcoll_mu_init
+
+    # non-package modules should raise TypeError (not AttributeError) for both str and module inputs
+    my_util_name = 'ansible_collections.testns.testcoll.plugins.module_utils.my_util'
+    with pytest.raises(TypeError, match='is not a package'):
+        files(my_util_name)
+
+    my_util_mod = import_module(my_util_name)
+    with pytest.raises(TypeError, match='is not a package'):
+        files(my_util_mod)
+
+
+@pytest.mark.parametrize(
+    'module_name, expected_parent, expected_loader_cls, is_package',
+    [
+        ('ansible_collections', 'ansible_collections', _AnsibleCollectionRootPkgLoader, True),
+        ('ansible_collections.testns', 'ansible_collections.testns', _AnsibleCollectionNSPkgLoader, True),
+        ('ansible_collections.ansible', 'ansible_collections.ansible', _AnsibleCollectionNSPkgLoader, True),
+        ('ansible_collections.testns.testcoll', 'ansible_collections.testns.testcoll', _AnsibleCollectionPkgLoader, True),
+        ('ansible_collections.ansible.builtin', 'ansible_collections.ansible.builtin', _AnsibleCollectionPkgLoader, True),
+        ('ansible_collections.testns.testcoll.plugins', 'ansible_collections.testns.testcoll.plugins', _AnsibleCollectionLoader, True),
+        (
+            'ansible_collections.testns.testcoll.plugins.module_utils',
+            'ansible_collections.testns.testcoll.plugins.module_utils',
+            _AnsibleCollectionLoader,
+            True,
+        ),
+        (
+            'ansible_collections.testns.testcoll.plugins.module_utils.my_util',
+            'ansible_collections.testns.testcoll.plugins.module_utils',
+            _AnsibleCollectionLoader,
+            False,
+        ),
+        (
+            'ansible_collections.testns.testcoll.plugins.module_utils.my_other_util',
+            'ansible_collections.testns.testcoll.plugins.module_utils',
+            _AnsibleCollectionLoader,
+            False,
+        ),
+    ],
+)
+def test_collection_loader_spec_attributes(module_name, expected_parent, expected_loader_cls, is_package):
+    finder = get_default_finder()
+    reset_collections_loader_state(finder)
+
+    mod = import_module(module_name)
+    assert mod.__spec__ is not None
+    assert mod.__spec__.name == module_name
+    assert mod.__spec__.parent == expected_parent
+    assert isinstance(mod.__spec__.loader, expected_loader_cls)
+    assert (mod.__spec__.submodule_search_locations is not None) is is_package
+
+
+def test_redirected_collection_preserves_spec():
+    import warnings
+    from importlib.resources import files
+
+    finder = get_default_finder()
+    reset_collections_loader_state(finder)
+
+    import ansible.plugins
+    import ansible.plugins.action.command
+
+    orig_pkg_spec = ansible.plugins.__spec__
+    orig_mod_spec = ansible.plugins.action.command.__spec__
+
+    redirected_pkg = import_module('ansible_collections.ansible.builtin.plugins')
+    redirected_mod = import_module('ansible_collections.ansible.builtin.plugins.action.command')
+
+    assert redirected_pkg is ansible.plugins
+    assert redirected_mod is ansible.plugins.action.command
+
+    # Redirected target __spec__ must remain intact rather than being overwritten by the redirect spec
+    assert ansible.plugins.__spec__ is orig_pkg_spec
+    assert ansible.plugins.__spec__.name == 'ansible.plugins'
+    assert ansible.plugins.__spec__.parent == 'ansible.plugins'
+    assert ansible.plugins.action.command.__spec__ is orig_mod_spec
+    assert ansible.plugins.action.command.__spec__.name == 'ansible.plugins.action.command'
+    assert ansible.plugins.action.command.__spec__.parent == 'ansible.plugins.action'
+
+    # Relative imports from the redirected package must not emit __package__ != __spec__.parent warnings
+    with warnings.catch_warnings(record=True) as captured:
+        warnings.simplefilter('always', DeprecationWarning)
+        imported = __import__('loader', ansible.plugins.__dict__, None, [], 1)
+    assert imported.__name__ == 'ansible.plugins.loader'
+    assert not [w for w in captured if '__spec__.parent' in str(w.message)]
+
+    # importlib.resources.files works on both the target module and the redirected name
+    assert files(ansible.plugins) == files('ansible_collections.ansible.builtin.plugins')
 
 
 # BEGIN TEST SUPPORT
