@@ -20,55 +20,69 @@ class JsonRpcServer(object):
 
     _objects = set()  # type: set[object]
 
+    # requests are answered from the server, so the id must never be the reason an answer cannot be built
+    _identifier = None
+
     def handle_request(self, request):
-        request = json.loads(to_text(request, errors='surrogate_then_replace'))
+        try:
+            request = json.loads(to_text(request, errors='surrogate_then_replace'))
+        except ValueError as exc:
+            return json.dumps(self.parse_error(to_text(exc)))
 
-        method = request.get('method')
+        if not isinstance(request, dict):
+            return json.dumps(self.invalid_request('request is not a JSON object'))
 
-        if method.startswith('rpc.') or method.startswith('_'):
-            error = self.invalid_request()
-            return json.dumps(error)
+        self._identifier = request.get('id')
 
-        args, kwargs = request.get('params')
-        setattr(self, '_identifier', request.get('id'))
+        try:
+            method = request.get('method')
 
-        rpc_method = None
-        for obj in self._objects:
-            rpc_method = getattr(obj, method, None)
-            if rpc_method:
-                break
+            if not isinstance(method, str) or method.startswith(('rpc.', '_')):
+                return json.dumps(self.invalid_request())
 
-        if not rpc_method:
-            error = self.method_not_found()
-            response = json.dumps(error)
-        else:
-            try:
-                result = rpc_method(*args, **kwargs)
-            except ConnectionError as exc:
-                display.vvv(traceback.format_exc())
-                try:
-                    error = self.error(code=exc.code, message=to_text(exc))
-                except AttributeError:
-                    error = self.internal_error(data=to_text(exc))
-                response = json.dumps(error)
-            except Exception as exc:
-                display.vvv(traceback.format_exc())
-                error = self.internal_error(data=to_text(exc, errors='surrogate_then_replace'))
+            params = request.get('params')
+            if not isinstance(params, (list, tuple)) or len(params) != 2:
+                return json.dumps(self.invalid_params('params must be a 2 element sequence of [args, kwargs]'))
+
+            args, kwargs = params
+
+            rpc_method = None
+            for obj in self._objects:
+                rpc_method = getattr(obj, method, None)
+                if rpc_method:
+                    break
+
+            if not rpc_method:
+                error = self.method_not_found()
                 response = json.dumps(error)
             else:
-                if isinstance(result, dict) and 'jsonrpc' in result:
-                    response = result
-                else:
-                    response = self.response(result)
-
                 try:
-                    response = json.dumps(response)
+                    result = rpc_method(*args, **kwargs)
+                except ConnectionError as exc:
+                    display.vvv(traceback.format_exc())
+                    try:
+                        error = self.error(code=exc.code, message=to_text(exc))
+                    except AttributeError:
+                        error = self.internal_error(data=to_text(exc))
+                    response = json.dumps(error)
                 except Exception as exc:
                     display.vvv(traceback.format_exc())
                     error = self.internal_error(data=to_text(exc, errors='surrogate_then_replace'))
                     response = json.dumps(error)
-
-        delattr(self, '_identifier')
+                else:
+                    try:
+                        if isinstance(result, dict) and 'jsonrpc' in result:
+                            response = result
+                        else:
+                            # response() pickles the result, which can fail for unpicklable returns
+                            response = self.response(result)
+                        response = json.dumps(response)
+                    except Exception as exc:
+                        display.vvv(traceback.format_exc())
+                        error = self.internal_error(data=to_text(exc, errors='surrogate_then_replace'))
+                        response = json.dumps(error)
+        finally:
+            self._identifier = None
 
         return response
 
