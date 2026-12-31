@@ -136,3 +136,98 @@ class TestRedhatStrategy(unittest.TestCase):
                 "HOSTNAME=foobar\n"
                 "more content\n"
             )
+
+
+class TestRuntimeHostnameShortName:
+    """FQDN name: runtime hostname is the short name, permanent keeps FQDN.
+
+    See https://github.com/ansible/ansible/issues/85866
+    """
+
+    FQDN = 'vsa12345.fqdn.asd.com'
+    SHORT = 'vsa12345'
+
+    def _module(self, name=None):
+        module = MagicMock()
+        module.params = {'name': name or self.FQDN}
+        module.check_mode = False
+        module.get_bin_path.return_value = 'hostnamectl'
+        return module
+
+    def _systemd(self, transient, static, name=None):
+        module = self._module(name)
+        commands = []
+
+        def run_command(cmd):
+            commands.append(cmd)
+            if cmd[1:] == ['--transient', 'status']:
+                return (0, transient + '\n', '')
+            if cmd[1:] == ['--static', 'status']:
+                return (0, static + '\n', '')
+            return (0, '', '')
+
+        module.run_command.side_effect = run_command
+        return hostname.SystemdStrategy(module), commands
+
+    def test_systemd_sets_transient_to_short_name(self):
+        # Runtime still holds the FQDN (pre-fix state), permanent is correct.
+        strategy, commands = self._systemd(transient=self.FQDN, static=self.FQDN)
+        assert strategy.update_current_and_permanent_hostname() is True
+        assert ['hostnamectl', '--transient', 'set-hostname', self.SHORT] in commands
+        assert not any('--static' in cmd and 'set-hostname' in cmd for cmd in commands)
+
+    def test_systemd_idempotent_with_fqdn(self):
+        strategy, commands = self._systemd(transient=self.SHORT, static=self.FQDN)
+        assert strategy.update_current_and_permanent_hostname() is False
+        assert not any('set-hostname' in cmd for cmd in commands)
+
+    def test_systemd_short_name_unchanged(self):
+        strategy, commands = self._systemd(transient='web01', static='web01', name='web01')
+        assert strategy.update_current_and_permanent_hostname() is False
+        assert not any('set-hostname' in cmd for cmd in commands)
+
+    def test_file_strategy_idempotent_with_fqdn(self, tmp_path):
+        # Current hostname is derived from the permanent file here, so the
+        # full FQDN must still compare equal (no change on every run).
+        hostname_file = tmp_path / 'hostname'
+        hostname_file.write_text(self.FQDN + '\n')
+        strategy = hostname.FileStrategy(self._module())
+        strategy.FILE = str(hostname_file)
+        assert strategy.update_current_and_permanent_hostname() is False
+        assert hostname_file.read_text() == self.FQDN + '\n'
+
+    def test_openbsd_sets_runtime_to_short_name(self, tmp_path):
+        myname = tmp_path / 'myname'
+        myname.write_text(self.FQDN + '\n')
+        module = self._module()
+        module.get_bin_path.return_value = 'hostname'
+        commands = []
+
+        def run_command(cmd):
+            commands.append(cmd)
+            return (0, self.FQDN + '\n', '') if cmd == ['hostname'] else (0, '', '')
+
+        module.run_command.side_effect = run_command
+        strategy = hostname.OpenBSDStrategy(module)
+        strategy.FILE = str(myname)
+        assert strategy.update_current_and_permanent_hostname() is True
+        assert ['hostname', self.SHORT] in commands
+        assert myname.read_text() == self.FQDN + '\n'
+
+    def test_alpine_sets_runtime_to_short_name(self, tmp_path):
+        hostname_file = tmp_path / 'hostname'
+        hostname_file.write_text(self.FQDN + '\n')
+        module = self._module()
+        module.get_bin_path.return_value = 'hostname'
+        commands = []
+
+        def run_command(cmd):
+            commands.append(cmd)
+            return (0, self.FQDN + '\n', '') if cmd == ['hostname'] else (0, '', '')
+
+        module.run_command.side_effect = run_command
+        strategy = hostname.AlpineStrategy(module)
+        strategy.FILE = str(hostname_file)
+        assert strategy.update_current_and_permanent_hostname() is True
+        assert ['hostname', self.SHORT] in commands
+        assert hostname_file.read_text() == self.FQDN + '\n'

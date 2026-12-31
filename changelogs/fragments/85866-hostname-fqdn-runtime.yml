@@ -1,0 +1,4 @@
+bugfixes:
+  - hostname - when ``name`` is a fully qualified domain name, set the runtime (current) hostname to the short name
+    while keeping the full name as the permanent hostname, matching the state after a reboot
+    (https://github.com/ansible/ansible/issues/85866).

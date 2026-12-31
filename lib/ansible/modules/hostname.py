@@ -23,6 +23,9 @@ notes:
       or M(ansible.builtin.replace).
     - On macOS, this module uses C(scutil) to set C(HostName), C(ComputerName), and C(LocalHostName). Since C(LocalHostName)
       cannot contain spaces or most special characters, this module will replace characters when setting C(LocalHostName).
+    - If O(name) is a fully qualified domain name, strategies that manage the runtime (current) hostname separately
+      from the permanent hostname set the runtime hostname to the short name (the part before the first dot) and
+      keep the full name as the permanent hostname, matching the state after a reboot.
 options:
     name:
         description:
@@ -97,6 +100,15 @@ STRATS = {
 
 
 class BaseStrategy(object):
+    # True for strategies that read and set the live (runtime) hostname
+    # separately from the permanent hostname. For those, the runtime
+    # hostname is the short name when the requested name is an FQDN, while
+    # the permanent hostname keeps the full name. Strategies that derive
+    # the current hostname from the permanent hostname keep comparing the
+    # full name, so an FQDN stored permanently does not report a change
+    # on every run.
+    uses_runtime_hostname = False
+
     def __init__(self, module):
         self.module = module
         self.changed = False
@@ -108,6 +120,8 @@ class BaseStrategy(object):
 
     def update_current_hostname(self):
         name = self.module.params['name']
+        if self.uses_runtime_hostname:
+            name = name.split('.')[0]
         current_name = self.get_current_hostname()
         if current_name != name:
             if not self.module.check_mode:
@@ -170,6 +184,7 @@ class UnimplementedStrategy(BaseStrategy):
 
 class CommandStrategy(BaseStrategy):
     COMMAND = 'hostname'
+    uses_runtime_hostname = True
 
     def __init__(self, module):
         super(CommandStrategy, self).__init__(module)
@@ -268,17 +283,26 @@ class RedHatStrategy(BaseStrategy):
 class AlpineStrategy(FileStrategy):
     """
     This is a Alpine Linux Hostname manipulation strategy class - it edits
-    the /etc/hostname file then run hostname -F /etc/hostname.
+    the /etc/hostname file and runs the hostname command for the current
+    hostname.
     """
 
     FILE = '/etc/hostname'
     COMMAND = 'hostname'
+    uses_runtime_hostname = True
+
+    def get_current_hostname(self):
+        hostname_cmd = self.module.get_bin_path(self.COMMAND, True)
+        cmd = [hostname_cmd]
+        rc, out, err = self.module.run_command(cmd)
+        if rc != 0:
+            self.module.fail_json(msg="Command failed rc=%d, out=%s, err=%s" % (rc, out, err))
+        return to_native(out).strip()
 
     def set_current_hostname(self, name):
-        super(AlpineStrategy, self).set_current_hostname(name)
         hostname_cmd = self.module.get_bin_path(self.COMMAND, True)
 
-        cmd = [hostname_cmd, '-F', self.FILE]
+        cmd = [hostname_cmd, name]
         rc, out, err = self.module.run_command(cmd)
         if rc != 0:
             self.module.fail_json(msg="Command failed rc=%d, out=%s, err=%s" % (rc, out, err))
@@ -291,6 +315,7 @@ class SystemdStrategy(BaseStrategy):
     """
 
     COMMAND = "hostnamectl"
+    uses_runtime_hostname = True
 
     def __init__(self, module):
         super(SystemdStrategy, self).__init__(module)
@@ -378,6 +403,7 @@ class OpenBSDStrategy(FileStrategy):
 
     FILE = '/etc/myname'
     COMMAND = "hostname"
+    uses_runtime_hostname = True
 
     def __init__(self, module):
         super(OpenBSDStrategy, self).__init__(module)
@@ -404,10 +430,18 @@ class SolarisStrategy(BaseStrategy):
     """
 
     COMMAND = "hostname"
+    uses_runtime_hostname = True
 
     def __init__(self, module):
         super(SolarisStrategy, self).__init__(module)
         self.hostname_cmd = self.module.get_bin_path(self.COMMAND, True)
+
+    def get_current_hostname(self):
+        cmd = [self.hostname_cmd]
+        rc, out, err = self.module.run_command(cmd)
+        if rc != 0:
+            self.module.fail_json(msg="Command failed rc=%d, out=%s, err=%s" % (rc, out, err))
+        return to_native(out).strip()
 
     def set_current_hostname(self, name):
         cmd_option = '-t'
@@ -440,6 +474,7 @@ class FreeBSDStrategy(BaseStrategy):
 
     FILE = '/etc/rc.conf.d/hostname'
     COMMAND = "hostname"
+    uses_runtime_hostname = True
 
     def __init__(self, module):
         super(FreeBSDStrategy, self).__init__(module)
