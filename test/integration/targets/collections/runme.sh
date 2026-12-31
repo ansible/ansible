@@ -14,6 +14,41 @@ ansible localhost -m testns.testcoll.testmodule
 # ensure we can call collection module with ansible_collections in path
 ANSIBLE_COLLECTIONS_PATH=$PWD/collection_root_sys/ansible_collections ansible localhost -m testns.testcoll.testmodule
 
+# Report the version of the incompatible collection when its manifest is available.
+check_collection_version() {
+  local -x ANSIBLE_COLLECTIONS_PATH
+  ANSIBLE_COLLECTIONS_PATH=$(mktemp -d "$OUTPUT_DIR/collections.XXXXXXXX")
+  local collection="$ANSIBLE_COLLECTIONS_PATH/ansible_collections/testns/old"
+  mkdir -p "$collection/meta" "$collection/plugins/modules"
+  cp collection_root_user/ansible_collections/testns/testcoll/plugins/modules/testmodule.py "$collection/plugins/modules/"
+  echo "requires_ansible: '<1.0'" > "$collection/meta/runtime.yml"
+
+  ansible localhost -m testns.old.testmodule 2> "$OUTPUT_DIR/warnings"
+  grep -F "Collection testns.old does not support Ansible version" "$OUTPUT_DIR/warnings"
+
+  echo '{"collection_info":{"version":"3.0.0"}}' > "$collection/MANIFEST.json"
+  ansible localhost -m testns.old.testmodule 2> "$OUTPUT_DIR/warnings"
+  grep -F "Collection testns.old 3.0.0 does not support Ansible version" "$OUTPUT_DIR/warnings"
+
+  echo '{' > "$collection/MANIFEST.json"
+  ansible localhost -m testns.old.testmodule 2> "$OUTPUT_DIR/warnings"
+  grep -F "Collection testns.old does not support Ansible version" "$OUTPUT_DIR/warnings"
+
+  # Exceed the JSON decoder's recursion limit without changing mismatch handling.
+  python -c 'import sys; n = sys.getrecursionlimit(); print("[" * n + "]" * n)' > "$collection/MANIFEST.json"
+  if ANSIBLE_COLLECTIONS_ON_ANSIBLE_VERSION_MISMATCH=error ansible localhost -m testns.old.testmodule > "$OUTPUT_DIR/error" 2>&1; then
+    echo "Expected the incompatible collection to fail in error mode"
+    exit 1
+  fi
+  grep -F "Collection testns.old does not support Ansible version" "$OUTPUT_DIR/error"
+
+  ANSIBLE_COLLECTIONS_ON_ANSIBLE_VERSION_MISMATCH=ignore ansible localhost -m testns.old.testmodule 2> "$OUTPUT_DIR/warnings"
+  if grep -F "testns.old" "$OUTPUT_DIR/warnings"; then
+    echo "Unexpected collection warning in ignore mode"
+    exit 1
+  fi
+}
+check_collection_version
 
 echo "--- validating callbacks"
 # validate FQ callbacks in ansible-playbook

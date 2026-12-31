@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import glob
+import json
 import os
 import os.path
 import pkgutil
@@ -1681,6 +1682,17 @@ def _load_plugin_filter():
     return filters
 
 
+def _get_collection_version(collection_path: str) -> str | None:
+    """Return the installed version if the collection has a readable manifest."""
+    try:
+        with open(os.path.join(collection_path, 'MANIFEST.json'), encoding='utf-8') as manifest:
+            version = json.load(manifest)['collection_info']['version']
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return None
+
+    return version if isinstance(version, str) else None
+
+
 # since we don't want the actual collection loader understanding metadata, we'll do it in an event handler
 def _on_collection_load_handler(collection_name, collection_path):
     display.vvvv(to_text('Loading collection {0} from {1}'.format(collection_name, collection_path)))
@@ -1690,7 +1702,12 @@ def _on_collection_load_handler(collection_name, collection_path):
     try:
         if not _does_collection_support_ansible_version(collection_meta.get('requires_ansible', ''), ansible_version):
             mismatch_behavior = C.config.get_config_value('COLLECTIONS_ON_ANSIBLE_VERSION_MISMATCH')
-            message = 'Collection {0} does not support Ansible version {1}'.format(collection_name, ansible_version)
+            if mismatch_behavior == 'ignore':
+                return
+
+            version = _get_collection_version(collection_path)
+            collection = f'{collection_name} {version}' if version else collection_name
+            message = f'Collection {collection} does not support Ansible version {ansible_version}'
             if mismatch_behavior == 'warning':
                 display.warning(message)
             elif mismatch_behavior == 'error':
