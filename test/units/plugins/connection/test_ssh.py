@@ -311,6 +311,50 @@ class TestConnectionBaseClass(unittest.TestCase):
         self.assertRaises(AnsibleError, conn.fetch_file, '/path/to/bad/file', '/remote/path/to/file')
 
 
+# expected values match what `ssh -G` resolves for the same arguments
+@pytest.mark.parametrize('options, expected', (
+    ({'ssh_args': ''}, False),
+    ({'ssh_args': '-tt'}, True),
+    ({'ssh_args': '-T'}, False),
+    # RequestTTY values
+    ({'ssh_args': '-o RequestTTY=yes'}, True),
+    ({'ssh_args': '-o RequestTTY=true'}, True),
+    ({'ssh_args': '-o RequestTTY=force'}, True),
+    ({'ssh_args': '-o RequestTTY=no'}, False),
+    ({'ssh_args': '-o "RequestTTY yes"'}, True),
+    # missing or unsupported values are left for ssh to reject
+    ({'ssh_args': '-o RequestTTY'}, False),
+    ({'ssh_args': '-o RequestTTY=bogus'}, False),
+    # the first RequestTTY wins
+    ({'ssh_args': '-o RequestTTY=no -o RequestTTY=force'}, False),
+    ({'ssh_args': '-o RequestTTY=force -o RequestTTY=no'}, True),
+    # the last of -t/-T wins, and they override RequestTTY
+    ({'ssh_args': '-t -T'}, False),
+    ({'ssh_args': '-T -t'}, True),
+    ({'ssh_args': '-o RequestTTY=force -T'}, False),
+    ({'ssh_args': '-t -o RequestTTY=no'}, True),
+    # the other option sources
+    ({'ssh_common_args': '-o RequestTTY=yes'}, True),
+    ({'ssh_extra_args': '-o RequestTTY=yes'}, True),
+))
+def test_is_tty_requested(options, expected):
+    conn = connection_loader.get('ssh', PlayContext())
+    conn.get_option = MagicMock(side_effect=lambda opt: options.get(opt, ''))
+
+    assert conn._is_tty_requested() is expected
+
+
+@pytest.mark.parametrize('ssh_args, expected', (
+    ('', True),
+    ('-tt', False),
+))
+def test_is_pipelining_enabled_tty(ssh_args, expected):
+    conn = connection_loader.get('ssh', PlayContext())
+    conn.set_options(direct={'ssh_args': ssh_args, 'pipelining': True})
+
+    assert conn.is_pipelining_enabled() is expected
+
+
 class MockSelector(object):
     def __init__(self):
         self.files_watched = 0
