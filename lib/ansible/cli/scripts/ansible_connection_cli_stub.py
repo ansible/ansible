@@ -158,6 +158,11 @@ class ConnectionProcess(object):
                 self.exception = traceback.format_exc()
 
         finally:
+            # no more requests are accepted, remove the socket path and close the listener before
+            # waiting below, otherwise a client that connects in the meantime is queued in the
+            # listen backlog and gets a connection reset once the listener is closed
+            self._close_listener()
+
             # allow time for any exception msg send over socket to receive at other end before shutting down
             time.sleep(0.1)
 
@@ -181,26 +186,43 @@ class ConnectionProcess(object):
         display.display(msg, log_only=True)
         raise Exception(msg)
 
+    def _close_listener(self):
+        """ Stop accepting connections and remove the socket path so new clients are refused
+        """
+        if os.path.exists(self.socket_path):
+            try:
+                os.remove(self.socket_path)
+            except OSError:
+                pass
+
+        if self.sock:
+            try:
+                self.sock.close()
+            except Exception:
+                pass
+            self.sock = None
+
     def shutdown(self):
         """ Shuts down the local domain socket
         """
         lock_path = unfrackpath("%s/.ansible_pc_lock_%s" % os.path.split(self.socket_path))
-        if os.path.exists(self.socket_path):
-            try:
-                if self.sock:
-                    self.sock.close()
-                if self.connection:
-                    self.connection.close()
-                    if self.connection.get_option("persistent_log_messages"):
-                        for _level, message in self.connection.pop_messages():
-                            display.display(message, log_only=True)
-            except Exception:
-                pass
-            finally:
-                if os.path.exists(self.socket_path):
-                    os.remove(self.socket_path)
-                    setattr(self.connection, '_socket_path', None)
-                    setattr(self.connection, '_connected', False)
+
+        # remove the socket path and close the listener before closing the connection, which can
+        # block, so clients are refused instead of being queued on a listener that is going away
+        self._close_listener()
+
+        try:
+            if self.connection:
+                self.connection.close()
+                if self.connection.get_option("persistent_log_messages"):
+                    for _level, message in self.connection.pop_messages():
+                        display.display(message, log_only=True)
+        except Exception:
+            pass
+        finally:
+            if self.connection:
+                setattr(self.connection, '_socket_path', None)
+                setattr(self.connection, '_connected', False)
 
         if os.path.exists(lock_path):
             os.remove(lock_path)
