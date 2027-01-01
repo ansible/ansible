@@ -17,6 +17,10 @@ except (ImportError, AttributeError):
     has_journal = False
 
 
+# The same as syslog.LOG_INFO, which isn't available everywhere the journal is.
+_JOURNAL_PRIORITY_INFO = 6
+
+
 def _log_to_syslog(msg: str, module_name: str, syslog_facility: str) -> None:
     if HAS_SYSLOG:
         module = "ansible-%s" % module_name
@@ -76,11 +80,16 @@ def log_to_system(
                 facility = getattr(syslog, syslog_facility, syslog.LOG_USER) >> 3
                 journal.send(
                     MESSAGE="%s %s" % (module, msg),
+                    PRIORITY=_JOURNAL_PRIORITY_INFO,
                     SYSLOG_FACILITY=facility,
                     **dict(journal_args),
                 )
             else:
-                journal.send(MESSAGE="%s %s" % (module, msg), **dict(journal_args))
+                journal.send(
+                    MESSAGE="%s %s" % (module, msg),
+                    PRIORITY=_JOURNAL_PRIORITY_INFO,
+                    **dict(journal_args),
+                )
         except OSError:
             _log_to_syslog(msg, module_name, syslog_facility)
     else:

@@ -1,0 +1,3 @@
+bugfixes:
+  - module logging - Set ``PRIORITY`` to ``info`` on systemd journal entries, as is already done for syslog. Entries without a
+    priority are left out by ``journalctl --priority`` in recent systemd versions.

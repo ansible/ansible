@@ -64,3 +64,22 @@ class TestAnsibleModuleLogSyslog:
 
         am.log(msg)
         mock_syslog.assert_called_once_with(syslog.LOG_INFO, param)
+
+
+class TestAnsibleModuleLogJournal:
+    """Test the AnsibleModule Log Method when the systemd journal is available"""
+
+    @pytest.mark.parametrize('has_syslog, stdin', list(product((True, False), [{}])), indirect=['stdin'])
+    def test_priority(self, am, mocker, has_syslog):
+        """Check that entries have a priority, also when a module has a parameter with that name"""
+        mock_journal = mocker.patch('ansible.module_utils._internal._logging.journal', create=True)
+        mocker.patch('ansible.module_utils._internal._logging.has_journal', True)
+        mocker.patch('ansible.module_utils._internal._logging.HAS_SYSLOG', has_syslog)
+
+        am.log('unittest priority', log_args={'priority': 'high'})
+
+        mock_journal.send.assert_called_once()
+        fields = mock_journal.send.call_args.kwargs
+        assert fields['MESSAGE'] == 'ansible-ansible_unittest unittest priority'
+        assert fields['PRIORITY'] == syslog.LOG_INFO
+        assert fields['_PRIORITY'] == 'high'
