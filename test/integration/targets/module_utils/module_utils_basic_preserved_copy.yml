@@ -1,0 +1,37 @@
+- hosts: testhost
+  gather_facts: no
+  tasks:
+    - name: check for a tmpfs, which does not support the extents attribute most files on ext4 have
+      stat:
+        path: /dev/shm
+      register: shm
+
+    - when: shm.stat.exists
+      block:
+        - name: create a temporary directory on tmpfs
+          tempfile:
+            path: /dev/shm
+            state: directory
+          register: shm_dir
+
+        - name: copy a file from the module temporary directory to tmpfs
+          test_preserved_copy:
+            dest: "{{ shm_dir.path }}/dest"
+          register: preserved_copy
+
+        - name: read the copy
+          slurp:
+            path: "{{ shm_dir.path }}/dest"
+          register: copied_file
+
+        - name: verify that the file was copied without a warning
+          assert:
+            that:
+              - copied_file.content | b64decode == 'content'
+              - preserved_copy.warnings | default([]) | select('search', 'chattr') | length == 0
+      always:
+        - name: remove the temporary directory from tmpfs
+          file:
+            path: "{{ shm_dir.path }}"
+            state: absent
+          when: shm_dir is success

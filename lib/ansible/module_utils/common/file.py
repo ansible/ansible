@@ -31,6 +31,10 @@ FILE_ATTRIBUTES = {
     'Z': 'compresseddirty',
 }
 
+# Attributes which chattr cannot change, or in the case of extents (e), cannot remove.
+# They tell how the file system stores a file, so they cannot be copied to another file.
+_READ_ONLY_FILE_ATTRIBUTES = frozenset('EINVXZeh')
+
 
 # Used for parsing symbolic file perms
 MODE_OPERATOR_RE = re.compile(r'[+=-]')
