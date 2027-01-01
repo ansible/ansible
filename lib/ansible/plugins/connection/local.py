@@ -15,9 +15,11 @@ DOCUMENTATION = """
         become_success_timeout:
             version_added: '2.19'
             type: int
-            default: 10
+            default: 15
             description:
                 - Number of seconds to wait for become to succeed when enabled.
+                - The wait is measured from the last output received, so a become prompt that arrives after other output is still detected.
+                - This accommodates, for example, a PAM fingerprint prompt that must time out first.
                 - The default will be used if the configured value is less than 1.
             vars:
                 - name: ansible_local_become_success_timeout
@@ -157,7 +159,7 @@ class Connection(ConnectionBase):
         if not self.become or not sudoable or not self.become._id:  # _id is set by build_become_command, if it was not called, assume no become
             return b'', b''
 
-        start_seconds = time.monotonic()
+        last_activity = time.monotonic()
         become_stdout = bytearray()
         become_stderr = bytearray()
         last_stdout_prompt_offset = 0
@@ -219,7 +221,11 @@ class Connection(ConnectionBase):
 
                     sent_password = True
 
-                remaining_timeout_seconds = self._become_success_timeout - (time.monotonic() - start_seconds)
+                # Re-arm the timeout from the last output received, like the ssh
+                # connection plugin which calls select() with a fresh timeout each
+                # iteration, so a prompt delayed by a PAM fingerprint preamble is
+                # still detected instead of racing become_success_timeout.
+                remaining_timeout_seconds = self._become_success_timeout - (time.monotonic() - last_activity)
                 events = selector.select(remaining_timeout_seconds) if remaining_timeout_seconds > 0 else []
 
                 if not events:
@@ -232,6 +238,7 @@ class Connection(ConnectionBase):
 
                     if chunk := obj.read():
                         become_capture[obj] += chunk
+                        last_activity = time.monotonic()
                     else:
                         selector.unregister(obj)  # EOF on this obj, stop polling it
 

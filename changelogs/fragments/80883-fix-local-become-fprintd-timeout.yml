@@ -1,0 +1,2 @@
+bugfixes:
+  - Fix the ``local`` connection plugin so a become password prompt delayed by a PAM fingerprint prompt is detected, and default ``become_success_timeout`` to 15 seconds (https://github.com/ansible/ansible/issues/80883)

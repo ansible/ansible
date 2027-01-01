@@ -71,6 +71,24 @@ for i in "${!args[@]}"; do
       "${shell_executable}" -c "${shell_command}"
       exit 0
       ;;
+    "--pretend-to-be-fprintd")
+      # Simulate a PAM fingerprint module (pam_fprintd): print a preamble, then
+      # emit periodic output while waiting for a fingerprint, then fall back to
+      # the password prompt. The periodic output resets the connection plugin's
+      # idle-based become wait, so the delayed prompt is still answered.
+      retries="${args[i+1]:-0}"
+      echo "Place your finger on the fingerprint reader"
+      for _ in $(seq 1 "${retries}"); do
+        sleep 1
+        echo "fingerprint reader waiting..."
+      done
+      echo -n "${original_prompt}"
+      read -rs
+      echo
+      echo "success, invoking given command"
+      "${shell_executable}" -c "${shell_command}"
+      exit 0
+      ;;
   esac
 done
 
