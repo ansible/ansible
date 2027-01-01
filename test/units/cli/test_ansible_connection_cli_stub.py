@@ -5,8 +5,6 @@ import socket
 
 from unittest import mock
 
-import pytest
-
 from ansible.cli.scripts import ansible_connection_cli_stub as stub
 
 
