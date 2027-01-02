@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import os
+import pathlib
+import stat
 import tempfile
 from ansible.module_utils import basic
 
 import unittest
+
+import pytest
+
 from ansible.module_utils.common.text.converters import to_bytes
 from ansible.module_utils.basic import AnsibleModule
 
-from ansible.modules.known_hosts import compute_diff, sanity_check
+from ansible.modules.known_hosts import compute_diff, enforce_state, sanity_check
 
 
 class KnownHostsDiffTestCase(unittest.TestCase):
@@ -107,3 +112,24 @@ class KnownHostsDiffTestCase(unittest.TestCase):
         key = '%s ssh-rsa ASDF foo@bar' % (host,)
         keygen = module.get_bin_path('ssh-keygen')
         sanity_check(module, host, key, keygen)
+
+
+def test_remove_host_keeps_mode(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Removing a host without a key must keep the mode, even if it is one that ssh-keygen -R changes."""
+    monkeypatch.setattr(basic, '_load_params', lambda: {})
+    module = AnsibleModule(argument_spec={})
+    one = 'one.example.com ssh-rsa AAAAB3NzaC1yc2EAAAABIwAAAAIxMg==\n'
+    two = 'two.example.com ssh-rsa AAAAB3NzaC1yc2EAAAABIwAAAAIxMg==\n'
+    path = tmp_path / 'known_hosts'
+    path.write_text(one + two)
+    path.chmod(0o664)
+
+    result = enforce_state(module, {'name': 'one.example.com', 'path': str(path), 'state': 'absent'})
+
+    assert result['changed']
+    assert path.read_text() == two
+    assert stat.S_IMODE(path.stat().st_mode) == 0o664
+
+    backup = tmp_path / 'known_hosts.old'
+    assert backup.read_text() == one + two
+    assert sorted(tmp_path.iterdir()) == [path, backup]
