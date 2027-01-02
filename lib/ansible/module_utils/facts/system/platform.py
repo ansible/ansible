@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 import socket
 import platform
+import sys
 import typing as t
 
 from ansible.module_utils.facts.utils import get_file_content
@@ -72,6 +73,10 @@ class PlatformFactCollector(BaseFactCollector):
                 platform_facts['userspace_architecture'] = 'i386'
         else:
             platform_facts['architecture'] = platform_facts['machine']
+            if platform_facts['machine'].startswith('mips') and platform_facts['userspace_bits'] in ('32', '64'):
+                # The kernel architecture does not necessarily identify the userspace bitness or endianness.
+                arch = 'mips64' if platform_facts['userspace_bits'] == '64' else 'mips'
+                platform_facts['userspace_architecture'] = arch + ('el' if sys.byteorder == 'little' else '')
 
         if platform_facts['system'] == 'AIX':
             # Attempt to use getconf to figure out architecture

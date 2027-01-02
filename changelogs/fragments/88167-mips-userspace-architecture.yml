@@ -1,0 +1,4 @@
+minor_changes:
+  - setup - report the MIPS userspace architecture based on userspace bitness and
+    byte order without changing the existing machine and architecture facts
+    (https://github.com/ansible/ansible/issues/88167).
