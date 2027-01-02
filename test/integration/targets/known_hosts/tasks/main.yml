@@ -478,6 +478,39 @@
     - 'result is changed'
     - 'known_hosts_v12.stdout == known_hosts_v16.stdout'
 
+# test removal of a whole host, without a key
+
+- name: add a host to a new file
+  known_hosts:
+    name: example.org
+    key: "{{ example_org_rsa_key }}"
+    state: present
+    path: "{{remote_tmp_dir}}/known_hosts_mode"
+
+- name: make the file group writable
+  file:
+    path: "{{remote_tmp_dir}}/known_hosts_mode"
+    mode: "0664"
+
+- name: remove all keys of the host
+  known_hosts:
+    name: example.org
+    state: absent
+    path: "{{remote_tmp_dir}}/known_hosts_mode"
+  register: result
+
+- name: get the file attributes
+  stat:
+    path: "{{remote_tmp_dir}}/known_hosts_mode"
+  register: known_hosts_mode
+
+- name: assert that the host was removed and the mode preserved
+  assert:
+    that:
+    - 'result is changed'
+    - 'known_hosts_mode.stat.size == 0'
+    - 'known_hosts_mode.stat.mode == "0664"'
+
 # test errors
 
 - name: Try using a comma separated list of hosts

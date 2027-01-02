@@ -161,7 +161,7 @@ def enforce_state(module, params):
 
     # Only remove whole host if found and no key provided
     if found and not key and state == "absent":
-        module.run_command([sshkeygen, '-R', host, '-f', path], check_rc=True)
+        remove_host(module, host, path, sshkeygen)
         results['changed'] = True
 
     # Next, add a new (or replacing) entry
@@ -190,6 +190,22 @@ def enforce_state(module, params):
         results['changed'] = True
 
     return results
+
+
+def remove_host(module: AnsibleModule, host: str, path: str, sshkeygen: str) -> None:
+    """Remove all keys of a host from a known_hosts file, without changing the file's owner, group and mode."""
+    # ssh-keygen -R replaces the file with a new one, so run it on a copy and let atomic_move keep the attributes.
+    fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(path))
+    os.close(fd)
+    module.add_cleanup_file(tmp_path)
+    module.preserved_copy(path, tmp_path)
+
+    module.run_command([sshkeygen, '-R', host, '-f', tmp_path], check_rc=True)
+
+    # ssh-keygen saves the original as .old, but only if it removed a key.
+    if os.path.exists(f'{tmp_path}.old'):
+        os.rename(f'{tmp_path}.old', f'{path}.old')
+        module.atomic_move(tmp_path, path)
 
 
 def sanity_check(module, host, key, sshkeygen):
